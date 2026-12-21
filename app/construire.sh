@@ -11,7 +11,7 @@ rm -rf "dist/$N.app"; mkdir -p $A/MacOS $A/Resources
 cp .build/release/Mapaqui .build/release/montre-mtp $A/MacOS/
 cp -R Ressources/ $A/Resources/
 cp Donnees/regions.json $A/Resources/
-if [[ icone.swift -nt .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
+if [[ ! -f .build/icone.icns || icone.swift -nt .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
 cp .build/icone.icns $A/Resources/icone.icns
 cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
