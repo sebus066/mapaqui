@@ -53,12 +53,45 @@ struct StyleCarte {
 
         try remplacer(style.appendingPathComponent("polygons")) { t in
             var t = t
-            if !options.batiments { t = t.replacingOccurrences(of: "building=* & building!=no [0x13 resolution 24]", with: "") }
-            return t.replacingOccurrences(of: "<finalize>", with: "natural=bare_rock | natural=scree [0x52 resolution 20]\n<finalize>")
+            if !options[.batiments] { try remplacer(&t, "building=* & building!=no [0x13 resolution 24]", "") }
+            if !options[.nature] {
+                try remplacer(&t, "aeroway=airport [0x07", """
+                landuse=forest | landuse=wood | landuse=farm | landuse=farmland | landuse=farmyard | landuse=meadow | landuse=grass | landuse=greenfield | landuse=allotments | landuse=vineyard | landuse=orchard | landuse=village_green {delete landuse}
+                natural=wood | natural=scrub | natural=tundra | natural=beach | natural=sand | natural=heath | natural=grassland {delete natural}
+                aeroway=airport [0x07
+                """)
+            } else {
+                try remplacer(&t, "<finalize>", "natural=bare_rock | natural=scree [0x52 resolution 20]\nnatural=heath [0x4f resolution 20]\nnatural=grassland [0x1c resolution 20]\n<finalize>")
+            }
+            return t
         }
         try remplacer(style.appendingPathComponent("lines")) { t in
             // Les chemins visibles un cran plus tôt : utile sur un petit écran.
-            t.replacingOccurrences(of: "highway=path [0x16 road_class=0 road_speed=0 resolution 23]", with: "highway=path [0x16 road_class=0 road_speed=0 resolution 22]")
+            var t = t
+            try remplacer(&t, "highway=path [0x16 road_class=0 road_speed=0 resolution 23]", "highway=path [0x16 road_class=0 road_speed=0 resolution 22]")
+            // Tracés posés par-dessus les chemins, d'après les itinéraires (fichier « relations »).
+            var debut = ""
+            if options[.balises] { debut += "topo:rando=yes {name '${topo:rando_nom}'} [0x10e01 resolution 20 continue]\n" }
+            if options[.veloroutes] { debut += "topo:velo=yes {name '${topo:velo_nom}'} [0x10e02 resolution 19 continue]\n" }
+            if !options[.sentiers] { debut += "highway=path | highway=footway | highway=bridleway | highway=trail | highway=byway {delete highway}\n" }
+            if !options[.cyclables] { debut += "highway=cycleway {delete highway}\n" }
+            try remplacer(&t, "# Roundabouts\n", debut + "# Roundabouts\n")
+            if !options[.trains] { try remplacer(&t, "    [0x14 resolution 22]", "    {delete railway}") }
+            if !options[.electricite] { try remplacer(&t, "power=line [0x29 resolution 21]", "") }
+            if !options[.clotures] { try remplacer(&t, "barrier=wall | barrier=fence | barrier=hedge | barrier=ditch {add name='${barrier|subst:\"_=> \"}'} [0x17 resolution 24]", "") }
+            if !options[.limites] { try remplacer(&t, "boundary=administrative {name '${mkgmap:boundary_name}'}", "boundary=* {delete boundary}") }
+            if !options[.ruisseaux] { try remplacer(&t, "(waterway=river | waterway=stream | waterway=rapids", "waterway=stream | waterway=drain | waterway=ditch {delete waterway}\n(waterway=river | waterway=stream | waterway=rapids") }
+            if !options[.nomsRues] { // les numéros de route (D117…) restent
+                try remplacer(&t, "; addlabel '${name}'}", "}")
+                try remplacer(&t, "\nname=* {name '${name}'}", "\nhighway!=* & name=* {name '${name}'}")
+            }
+            return t
+        }
+        try remplacer(style.appendingPathComponent("relations")) { t in
+            var t = t
+            if options[.balises] { t += "\ntype=route & (route=hiking | route=foot) { apply { add topo:rando=yes; add topo:rando_nom='${ref}' | '${name}'; } }\n" }
+            if options[.veloroutes] { t += "\ntype=route & (route=bicycle | route=mtb) { apply { add topo:velo=yes; add topo:velo_nom='${ref}' | '${name}'; } }\n" }
+            return t
         }
         try points.write(to: style.appendingPathComponent("points"), atomically: true, encoding: .utf8)
         let typ = dossier.appendingPathComponent("theme.txt")
@@ -66,7 +99,13 @@ struct StyleCarte {
         return (style, typ)
     }
 
-    private func remplacer(_ u: URL, _ f: (String) -> String) throws {
+    /// Une règle introuvable est une erreur : sinon une option resterait sans effet, sans que rien ne le dise.
+    private func remplacer(_ t: inout String, _ a: String, _ b: String) throws {
+        guard t.contains(a) else { throw Souci("Le style de carte a changé : règle introuvable « \(a.prefix(60)) ».") }
+        t = t.replacingOccurrences(of: a, with: b)
+    }
+
+    private func remplacer(_ u: URL, _ f: (String) throws -> String) throws {
         try f(String(contentsOf: u, encoding: .utf8)).write(to: u, atomically: true, encoding: .utf8)
     }
 
@@ -79,34 +118,39 @@ struct StyleCarte {
         (place=hamlet | place=suburb | place=isolated_dwelling) & name=* [0x0b00 resolution 23]
 
         """
-        if options.reperes {
-            t += """
+        let regles: [(Element, String)] = [
+            (.sommets, """
             natural=peak | natural=volcano {name '${name|def:} ${ele|height:m=>ft|def:}'} [0x6616 resolution 22]
             (mountain_pass=yes | natural=saddle) & name=* {name '${name} ${ele|height:m=>ft|def:}'} [0x6601 resolution 22]
+            """),
+            (.eau, """
             amenity=drinking_water [0x5000 resolution 23 default_name 'Eau potable']
             natural=spring [0x6511 resolution 23 default_name 'Source']
+            """),
+            (.abris, """
             tourism=alpine_hut [0x2b02 resolution 22]
             tourism=wilderness_hut | amenity=shelter [0x2b06 resolution 23 default_name 'Abri']
-            tourism=viewpoint [0x2c04 resolution 23 default_name 'Point de vue']
+            """),
+            (.vues, "tourism=viewpoint [0x2c04 resolution 23 default_name 'Point de vue']"),
+            (.aires, """
             tourism=camp_site [0x2b03 resolution 23]
             tourism=picnic_site [0x4a00 resolution 24 default_name 'Pique-nique']
-            historic=castle | historic=ruins [0x2c02 resolution 23]
-            amenity=toilets [0x2f0c resolution 24 default_name 'Toilettes']
-            amenity=parking & access!=private & access!=no [0x2f0b resolution 24 default_name 'Parking']
-
-            """
-        }
-        if options.commerces {
-            t += """
-            shop=supermarket | shop=convenience | shop=bakery [0x2e02 resolution 24]
-            amenity=pharmacy [0x2e05 resolution 24]
-            amenity=restaurant | amenity=cafe | amenity=bar | amenity=fast_food [0x2a00 resolution 24]
-            tourism=hotel | tourism=guest_house | tourism=hostel [0x2b01 resolution 24]
-            amenity=fuel [0x2f01 resolution 24]
-            shop=bicycle [0x2f13 resolution 24]
-
-            """
-        }
+            """),
+            (.patrimoine, "historic=castle | historic=ruins [0x2c02 resolution 23]"),
+            (.toilettes, "amenity=toilets [0x2f0c resolution 24 default_name 'Toilettes']"),
+            (.parkings, "amenity=parking & access!=private & access!=no [0x2f0b resolution 24 default_name 'Parking']"),
+            (.trains, """
+            railway=station | railway=halt [0x2f08 resolution 22]
+            highway=bus_stop [0x2f17 resolution 24]
+            """),
+            (.alimentation, "shop=supermarket | shop=convenience | shop=bakery [0x2e02 resolution 24]"),
+            (.sante, "amenity=pharmacy [0x2e05 resolution 24]"),
+            (.restaurants, "amenity=restaurant | amenity=cafe | amenity=bar | amenity=fast_food [0x2a00 resolution 24]"),
+            (.hebergements, "tourism=hotel | tourism=guest_house | tourism=hostel [0x2b01 resolution 24]"),
+            (.carburant, "amenity=fuel [0x2f01 resolution 24]"),
+            (.velo, "shop=bicycle [0x2f13 resolution 24]"),
+        ]
+        for (e, r) in regles where options[e] { t += r + "\n" }
         return t + "<finalize>\nname=* {name '${name}'}\n"
     }
 
@@ -157,6 +201,8 @@ struct StyleCarte {
         tirets(0x16, t.sentier, t.epaisSentier, "!!!!!   ")
         tirets(0x11, t.cyclable, t.epaisSentier + 1, "!!!!!!!!!!!!!!  ")
         tirets(0x14, t.batiment, 3, "!!!!    ", police: muet)
+        tirets(0x10e01, t.sombre ? "#FF6FC8" : "#C4007A", t.epaisSentier + 2, "!!!!!!!!!!      ")
+        tirets(0x10e02, t.sombre ? "#4FC3FF" : "#0069C8", t.epaisSentier + 2, "!!!!!!!!!!      ")
         pleine(0x18, t.coursEau, 2)
         pleine(0x1f, t.coursEau, 4)
         tirets(0x26, t.coursEau, 2, "!!!!!!  ")
@@ -182,7 +228,7 @@ struct StyleCarte {
         let parking = ["!!!!!!!!!!!", "!!!#####!!!", "!!!#!!!##!!", "!!!#!!!##!!", "!!!#####!!!", "!!!#!!!!!!!", "!!!#!!!!!!!", "!!!#!!!!!!!", "!!!!!!!!!!!"]
         icone(&s, 0x2f0b, parking, ["!": "#2563C9", "#": "#FFFFFF"], police: muet)
         let rond = ["  !!!!!  ", " !!!!!!! ", "!!!###!!!", "!!#####!!", "!!#####!!", "!!#####!!", "!!!###!!!", " !!!!!!! ", "  !!!!!  "]
-        for x in [0x2c04, 0x2b03, 0x4a00, 0x2c02, 0x2f0c, 0x2e02, 0x2e05, 0x2a00, 0x2b01, 0x2f01, 0x2f13] {
+        for x in [0x2c04, 0x2b03, 0x4a00, 0x2c02, 0x2f0c, 0x2e02, 0x2e05, 0x2a00, 0x2b01, 0x2f01, 0x2f13, 0x2f08, 0x2f17] {
             icone(&s, x, rond, ["!": t.repere, "#": "#FFFFFF"])
         }
         return s

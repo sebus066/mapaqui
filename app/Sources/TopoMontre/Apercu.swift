@@ -35,9 +35,11 @@ struct Paysage: View {
                 }
             }
             c.fill(Path(CGRect(x: 0, y: 0, width: 200, height: 200)), with: col(theme.fond))
+            if options[.nature] {
             c.fill(courbe([(-20, -20), (120, -20), (130, 40), (90, 80), (40, 70), (-20, 100)], ferme: true), with: col(theme.foret))
             c.fill(courbe([(110, 10), (220, -10), (220, 80), (150, 75)], ferme: true), with: col(theme.broussaille))
             c.fill(courbe([(-10, 130), (60, 120), (80, 170), (40, 220), (-20, 210)], ferme: true), with: col(theme.culture))
+            }
             c.fill(courbe([(110, 120), (170, 112), (190, 150), (150, 172), (108, 160)], ferme: true), with: col(theme.bati))
             if options.courbes {
                 for i in 0..<6 {
@@ -57,15 +59,18 @@ struct Paysage: View {
             route(courbe([(146, 118), (150, 140), (142, 168)]), theme.petiteRoute, r - 2)
             route(courbe([(-10, 118), (50, 112), (100, 132), (150, 104), (210, 108)]), theme.route, r)
             route(courbe([(100, 210), (128, 176), (170, 180), (210, 164)]), theme.grandeRoute, r)
-            if options.batiments {
+            if options[.batiments] {
                 for (x, y) in [(124, 128), (134, 127), (158, 124), (168, 130), (124, 156), (158, 152), (168, 154)] as [(CGFloat, CGFloat)] {
                     c.fill(Path(CGRect(x: x, y: y, width: 6, height: 5)), with: col(theme.batiment))
                 }
             }
             c.stroke(courbe([(100, 132), (108, 100), (140, 60), (190, 30)]), with: col(theme.piste), style: .init(lineWidth: 2.6 * k, dash: [10, 3]))
-            c.stroke(courbe([(186, 146), (180, 170), (196, 210)]), with: col(theme.cyclable), style: .init(lineWidth: CGFloat(theme.epaisSentier + 1) * k, dash: [11, 2]))
-            c.stroke(courbe([(50, 112), (30, 84), (44, 60), (62, 42), (96, 34), (128, 70)]), with: col(theme.sentier), style: .init(lineWidth: CGFloat(theme.epaisSentier) * k, dash: [5, 3]))
-            if options.reperes {
+            if options[.cyclables] { c.stroke(courbe([(186, 146), (180, 170), (196, 210)]), with: col(theme.cyclable), style: .init(lineWidth: CGFloat(theme.epaisSentier + 1) * k, dash: [11, 2])) }
+            let chemin = courbe([(50, 112), (30, 84), (44, 60), (62, 42), (96, 34), (128, 70)])
+            if options[.balises] { c.stroke(chemin, with: col(theme.sombre ? "#FF6FC8" : "#C4007A"), style: .init(lineWidth: CGFloat(theme.epaisSentier + 2) * k, dash: [10, 6])) }
+            if options[.veloroutes] { c.stroke(courbe([(-10, 118), (50, 112), (100, 132), (150, 104), (210, 108)]), with: col(theme.sombre ? "#4FC3FF" : "#0069C8"), style: .init(lineWidth: CGFloat(theme.epaisSentier + 2) * k, dash: [10, 6])) }
+            if options[.sentiers], !options[.balises] { c.stroke(chemin, with: col(theme.sentier), style: .init(lineWidth: CGFloat(theme.epaisSentier) * k, dash: [5, 3])) }
+            if options[.sommets] {
                 c.fill(Path { p in p.move(to: .init(x: 62, y: 34)); p.addLine(to: .init(x: 68, y: 44)); p.addLine(to: .init(x: 56, y: 44)); p.closeSubpath() }, with: col(theme.courbeMaitresse))
                 c.draw(Text("Pech 913").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color(hexa: theme.texte)), at: .init(x: 84, y: 26))
             }

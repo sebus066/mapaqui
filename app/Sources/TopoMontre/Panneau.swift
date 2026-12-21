@@ -26,7 +26,7 @@ struct Panneau: View {
                         HStack(spacing: 8) { ForEach(Theme.tous) { ChoixTheme(theme: $0) } }
                         Text(m.theme.resume).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                     }
-                    Section_("Contenu") {
+                    Section_("Afficher sur la carte") {
                         VStack(spacing: 9) {
                             Ligne("Courbes de niveau", "mountain.2", $m.options.courbes)
                             if m.options.courbes {
@@ -35,10 +35,8 @@ struct Panneau: View {
                                 }
                                 .pickerStyle(.segmented).padding(.leading, 28)
                             }
-                            Ligne("Sommets, eau, abris", "mappin.and.ellipse", $m.options.reperes)
-                            Ligne("Bâtiments", "building.2", $m.options.batiments)
-                            Ligne("Commerces et restaurants", "cart", $m.options.commerces)
                         }
+                        ChoixElements()
                     }
                 }
                 .padding(18).padding(.top, 24)
@@ -154,7 +152,7 @@ private struct BlocMontre: View {
         switch m.liaison {
         case .recherche: "Un instant"
         case .absente: "Branche ta montre ou ton GPS vélo en USB"
-        case .presente(let e): e.afficheDesCartes ? "Connectée, \(taille(e.libre)) libres" : "Aucun fond Garmin trouvé : ce modèle n'affiche peut-être pas les cartes"
+        case .presente(let e): e.afficheDesCartes ? "En USB, \(taille(e.libre)) libres" : "Aucun fond Garmin trouvé : ce modèle n'affiche peut-être pas les cartes"
         case .souci(let s): s
         }
     }

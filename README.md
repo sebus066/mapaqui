@@ -2,9 +2,11 @@
 
 Application Mac qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
 
-Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou un pays ou une région à choisir parmi 546. Les données d'un pays sont téléchargées chez Geofabrik au moment où on le demande, puis gardées sur le Mac. Un téléchargement interrompu reprend là où il s'est arrêté.
+Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou un pays ou une région à choisir parmi 547. Les données d'un pays sont téléchargées chez Geofabrik au moment où on le demande, puis gardées sur le Mac. Un téléchargement interrompu reprend là où il s'est arrêté.
 
 Dans les pays qui n'utilisent pas l'alphabet latin, les noms sont affichés en français, sinon en anglais.
+
+Le contenu de la carte se choisit case par case : 26 éléments (sentiers, randonnées et itinéraires vélo balisés, noms des rues, bâtiments, eau, refuges, commerces…), plus les courbes de niveau. Quatre sélections toutes faites : Essentiel, Rando, Vélo, Tout. Les choix sont gardés d'une ouverture à l'autre.
 
 ## Appareils
 

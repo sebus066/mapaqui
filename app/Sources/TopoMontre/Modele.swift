@@ -21,7 +21,7 @@ final class Modele: ObservableObject {
     @Published var nom = "Fenouillèdes" { didSet { if nom != oldValue { invalider() } } }
     @Published var zone = Zone(ouest: 2.440, sud: 42.765, est: 2.565, nord: 42.855) { didSet { if zone != oldValue { invalider() } } }
     @Published var theme = Theme.rando { didSet { if theme != oldValue { invalider() } } }
-    @Published var options = Options() { didSet { if options != oldValue { invalider() } } }
+    @Published var options = Modele.optionsGardees() { didSet { if options != oldValue { invalider(); garderOptions() } } }
     @Published var fond = Fond.plan
     @Published var etendue = Etendue.zone { didSet { if etendue != oldValue { changerEtendue() } } }
     @Published var regionChoisie = "france" { didSet { if regionChoisie != oldValue { changerEtendue() } } }
@@ -92,6 +92,16 @@ final class Modele: ObservableObject {
     var dejaPresente: Bool { carte.map { c in etatMontre?.cartes.contains { $0.fichier == c.nomMontre } ?? false } ?? false }
     /// Les autres cartes ajoutées peuvent se superposer à la nôtre.
     var autresCartes: [CarteMontre] { etatMontre?.cartes.filter { !$0.deGarmin && $0.fichier != carte?.nomMontre } ?? [] }
+
+    // Les choix d'affichage sont retrouvés à la prochaine ouverture.
+    private static func optionsGardees() -> Options {
+        UserDefaults.standard.data(forKey: "options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
+    }
+    private func garderOptions() {
+        var o = options
+        if let e = avantVaste { o.equidistance = e } // réglage provisoire d'un grand pays
+        if let d = try? JSONEncoder().encode(o) { UserDefaults.standard.set(d, forKey: "options") }
+    }
 
     private func invalider() { if !occupe { phase = .reglage } }
 

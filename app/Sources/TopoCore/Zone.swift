@@ -61,12 +61,3 @@ public struct Souci: LocalizedError {
     public init(_ m: String) { message = m }
     public var errorDescription: String? { message }
 }
-
-public struct Options: Equatable, Codable, Sendable {
-    public var courbes = true
-    public var equidistance = 10
-    public var batiments = true
-    public var reperes = true
-    public var commerces = false
-    public init() {}
-}
