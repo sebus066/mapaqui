@@ -84,6 +84,8 @@ try {
   await p.fill('#regions input', 'andorre');
   await photo('pays');
   await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  assert(!await p.locator('#regions').isVisible(), 'la liste des pays est restée ouverte');
   await p.locator('#info-etendue').getByText(/à télécharger|sur ce PC/).waitFor();
   await p.fill('#recherche input', 'Canigou');
   await p.locator('#resultats button').first().waitFor();

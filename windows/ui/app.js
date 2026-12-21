@@ -429,7 +429,8 @@ async function demarrer() {
   rech.nextElementSibling.onclick = () => { rech.value = ''; chercher(); rech.focus(); };
   $('#bouton-region').onclick = () => { $('#regions input').value = ''; afficherRegions(); $('#regions').showModal(); $('#regions .choisi')?.scrollIntoView({ block: 'center' }); };
   $('#regions input').oninput = afficherRegions;
-  $('#regions input').onkeydown = e => { if (e.key === 'Enter') $('#regions .r button')?.click(); };
+  // Sans preventDefault, Entrée agirait aussi sur le bouton qui reprend la main, et rouvrirait la liste.
+  $('#regions input').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#regions .r button')?.click(); } };
   $('#regions').onclick = e => { if (e.target === $('#regions')) $('#regions').close(); };
   document.addEventListener('click', e => { const s = e.target.closest?.('[data-site]'); if (s) { e.preventDefault(); invoke('ouvrir_site', { site: s.dataset.site }); } });
   document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
