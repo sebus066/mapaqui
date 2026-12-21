@@ -145,3 +145,4 @@ dialog::backdrop { background: #0000004d; }
 #onglet-gestion { width: 240px; margin: 16px auto 0; } #gestion .corps:has(> .vide) { display: flex; }
 .fiche .bouton.mini { width: auto; height: auto; display: inline-flex; color: var(--texte); }
 @media (prefers-reduced-motion: reduce) { .rond { animation-duration: 3s; } }
+#ligne-version { font-size: 12.5px; color: var(--second); text-align: center; padding: 14px 0; }

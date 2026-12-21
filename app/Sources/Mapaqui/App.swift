@@ -3,16 +3,22 @@ import SwiftUI
 @main
 struct MapaquiApp: App {
     @StateObject private var modele = Modele()
+    @StateObject private var maj = ModeleMaj()
 
     var body: some Scene {
         Window("Mapaqui", id: "principale") {
             Ecran()
                 .environmentObject(modele).environmentObject(modele.tracage)
                 .frame(minWidth: 980, minHeight: 680)
+                .modifier(FenetreMaj(maj: maj))
+                .task { maj.chercher(demandee: false) }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Rechercher les mises à jour…") { maj.chercher(demandee: true) }.disabled(modele.occupe)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Créer la carte") { modele.onglet = .carte; modele.creer() }
                     .keyboardShortcut("n").disabled(!modele.peutCreer)

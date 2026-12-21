@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
-use topo_coeur::{appareil::*, chemins::{self, Chemins}, fabrique, fit, grande::*, options::*, outils, theme::THEMES, trace::*, zone::Zone, CarteFaite, Souci, Suivi};
+use topo_coeur::{appareil::*, chemins::{self, Chemins}, fabrique, fit, grande::*, maj::{self, MiseAJour}, options::*, outils, theme::THEMES, trace::*, zone::Zone, CarteFaite, Souci, Suivi};
 
 mod tuiles;
 
@@ -26,6 +26,7 @@ struct App {
     calcul: Mutex<Arc<AtomicBool>>,
     /// Parcours de l'appareil, tels que montrés à l'utilisateur. La page ne connaît que leur identifiant.
     traces: Mutex<Vec<TraceMontre>>,
+    maj: Mutex<Option<MiseAJour>>,
 }
 type Etat_<'a> = State<'a, Arc<App>>;
 type Rep<T> = Result<T, Value>;
@@ -68,7 +69,7 @@ fn demarrer(a: Etat_) -> Value {
         let _ = std::fs::write(vu, "");
     }
     json!({
-        "regions": regions, "themes": THEMES, "options": gardees, "surfaceMax": Zone::SURFACE_MAX, "trace": std::fs::read(a.travail.join("trace.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()),
+        "regions": regions, "themes": THEMES, "options": gardees, "surfaceMax": Zone::SURFACE_MAX, "version": env!("CARGO_PKG_VERSION"), "trace": std::fs::read(a.travail.join("trace.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()),
         "groupes": Groupe::TOUS.map(|g| json!({ "titre": g.titre(), "elements": Element::TOUS.iter().filter(|e| e.groupe() == g).map(|e| json!({ "id": e.id(), "titre": e.titre() })).collect::<Vec<_>>() })),
         "modeles": [["Essentiel", elements(Options::essentiel())], ["Rando", elements(Options::randonnee())], ["Vélo", elements(Options::cyclisme())], ["Tout", elements(Options::tout())]],
     })
@@ -340,9 +341,31 @@ fn montrer_fichier(app: AppHandle, a: Etat_) { if let Some(c) = a.carte.lock().u
 /// Seulement ces adresses : la page ne peut pas en ouvrir d'autres.
 #[tauri::command]
 fn ouvrir_site(app: AppHandle, site: &str) {
-    let u = match site { "polar" => "https://flow.polar.com/maps", "osm" => "https://www.openstreetmap.org/copyright", "eox" => "https://s2maps.eu", "topo" => "https://opentopomap.org/about", "velo" => "https://www.cyclosm.org",
+    let u = match site { "polar" => "https://flow.polar.com/maps", "osm" => "https://www.openstreetmap.org/copyright", "versions" => "https://github.com/sebus066/mapaqui/releases/latest", "eox" => "https://s2maps.eu", "topo" => "https://opentopomap.org/about", "velo" => "https://www.cyclosm.org",
         "ign" => "https://geoservices.ign.fr", "balises" => "https://waymarkedtrails.org", _ => return };
     let _ = app.opener().open_url(u, None::<&str>);
+}
+
+// Mise à jour
+
+#[tauri::command]
+async fn chercher_maj(a: Etat_<'_>) -> Rep<Option<MiseAJour>> {
+    let a = a.inner().clone();
+    ailleurs(move || { let n = maj::chercher(env!("CARGO_PKG_VERSION")).map_err(dire)?; *a.maj.lock().unwrap() = n.clone(); Ok(n) }).await
+}
+/// Télécharge et contrôle la version trouvée, lance son installateur, puis quitte. L'installateur rouvre l'application.
+#[tauri::command]
+async fn installer_maj(app: AppHandle, a: Etat_<'_>) -> Rep<()> {
+    let a = a.inner().clone();
+    ailleurs(move || {
+        let _t = Travail::new(&a)?;
+        let n = a.maj.lock().unwrap().clone().ok_or_else(|| json!({ "message": "Aucune mise à jour à installer." }))?;
+        let av = limiter(&app);
+        let f = n.telecharger(&a.travail.join("maj"), &a.annule, &|p| av(json!({ "p": p }), p)).map_err(dire)?;
+        maj::installer(&f).map_err(dire)?;
+        app.exit(0);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -374,7 +397,7 @@ fn main() {
             app.manage(Arc::new(App {
                 regions: Region::toutes(&ressources), ressources: sans_prefixe(ressources), travail,
                 appareils: Appareils::new(env("TOPO_VOLUMES"), if env("TOPO_VOLUMES").is_some() { Box::new(|| Ok(None)) } else { mtp_du_systeme() }),
-                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None), chemins: Chemins::default(), calcul: Default::default(), traces: Default::default(),
+                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None), chemins: Chemins::default(), calcul: Default::default(), traces: Default::default(), maj: Default::default(),
             }));
             Ok(())
         })
@@ -383,7 +406,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![demarrer, garder_options, region, regions_pretes, etat_region, oublier_region, creer, annuler, appareil, envoyer, supprimer,
             choisir_copie, sauvegarder, choisir_carte, ajouter, chercher, montrer_fichier, ouvrir_site, quitter,
-            garder_trace, troncon, arreter_trace, altitudes, importer_trace, exporter_trace, envoyer_trace, traces, ouvrir_trace, sauvegarder_trace, supprimer_traces, choisir_traces, ajouter_traces])
+            garder_trace, troncon, arreter_trace, altitudes, importer_trace, exporter_trace, envoyer_trace, traces, ouvrir_trace, sauvegarder_trace, supprimer_traces, choisir_traces, ajouter_traces, chercher_maj, installer_maj])
         .run(contexte)
         .expect("la fenêtre n'a pas pu s'ouvrir");
 }
@@ -396,6 +419,7 @@ fn nettoyer(travail: &Path) {
     for e in std::fs::read_dir(travail).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with("atelier-") { let _ = std::fs::remove_dir_all(e.path()); }
     }
+    let _ = std::fs::remove_dir_all(travail.join("maj")); // installateur de la mise à jour précédente
     // Images de fond et altitudes plus revues depuis trois mois.
     for e in ["fond", "altitudes"].iter().flat_map(|d| std::fs::read_dir(travail.join(d)).into_iter().flatten().flatten()) {
         if e.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a.as_secs() > 90 * 86400) { let _ = std::fs::remove_file(e.path()); }

@@ -2,19 +2,21 @@
 
 La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMap avec relief, les copie en USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil. Elle dessine aussi des tracés à pied, en vélo de route ou en VTT, les importe, les exporte et gère ceux de l'appareil. Elle propose les mêmes styles, les mêmes 36 éléments à cocher et les mêmes 547 pays et régions que la version Mac. Seul le fond Plan d'Apple n'existe pas sous Windows.
 
-Ce texte décrit la version 0.4.1, qui n'est pas encore publiée. L'installateur 0.2.0 ci-dessous n'a ni les tracés, ni les points remarquables.
-
 > **Pas encore essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS.** Tous les essais ont été faits sur des machines Windows de GitHub, avec des appareils simulés. Voir [Ce qui est vérifié](#ce-qui-est-vérifié).
 
 ## Installer
 
-1. Télécharge `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la [version 0.2.0](https://github.com/sebus066/mapaqui/releases/tag/v0.2.0).
+1. Télécharge `Mapaqui-0.5.0-Windows-x64-setup.exe` depuis la [version 0.5.0](https://github.com/sebus066/mapaqui/releases/tag/v0.5.0).
 2. Ouvre-le. L'application n'est pas signée : Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 3. L'installation se fait pour ton compte seulement, sans mot de passe administrateur.
 
 Il faut Windows 10 ou 11 en 64 bits. Java et mkgmap sont inclus. Si le composant WebView2 de Microsoft manque, l'installateur le télécharge.
 
 Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles restent après une désinstallation : supprime ce dossier pour récupérer la place.
+
+## Mises à jour
+
+À l'ouverture, l'application cherche une version plus récente sur GitHub et demande avant de l'installer. Elle contrôle l'empreinte du fichier, lance l'installateur, se ferme puis se rouvre. Le bouton « Rechercher les mises à jour » est en bas du panneau.
 
 ## Protections
 
@@ -29,8 +31,9 @@ Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles rest
 | --- | --- |
 | Même carte que sur Mac | Andorre faite sous Windows et sur Mac à partir des mêmes données : même taille, relief identique. Pareil pour Chypre, avec ce moteur sur Mac. Les petits écarts restants existent aussi entre deux fabrications de l'app Mac |
 | Styles et choix d'éléments | 340 fichiers identiques à ceux du Mac |
-| Tracés et fonds de carte | Fenêtre ouverte sur Mac avec un faux Edge : dessin, modification, export, import, envoi, liste, suppression, tous les fonds. Le même départ et la même arrivée, à pied, donnent le même tracé que l'app Mac. Rien de tout cela n'a encore tourné sous Windows |
-| Application installée (0.2.0) | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
+| Tracés et fonds de carte | Fenêtre ouverte sur Mac avec un faux Edge : dessin, modification, export, import, envoi, liste, suppression, tous les fonds. Le même départ et la même arrivée, à pied, donnent le même tracé que l'app Mac. Sous Windows : un tracé en ligne droite dessiné, envoyé au faux Edge, retrouvé puis supprimé. Le calcul d'un chemin, l'import et l'export n'y ont pas été essayés |
+| Application installée | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
+| Mise à jour | L'application installée trouve une fausse version plus récente, la télécharge, se fait remplacer et se rouvre |
 | Appareil monté comme une clé USB | Faux Edge sur un disque virtuel |
 | Liaison MTP, celle des montres | Fausse Forerunner 965 en USB, avec le vrai pilote de Windows : envoi, copie, suppression, arrêt en plein envoi, fonds Garmin refusés. Essai fait avec l'outil en ligne de commande, qui partage son code avec l'application |
 
@@ -65,6 +68,7 @@ L'installateur est dans `target\release\bundle\nsis`. GitHub fait la même chose
 - `coeur/src/chemins.rs`, `trace.rs` et `fit.rs` : les itinéraires, les tracés et le format des parcours Garmin. `ui/trace.js` : leur écran.
 - `essais/comparer.py` : compare deux cartes, leur relief et leurs styles.
 - `essais/fausse_montre.py` et `brancher.ps1` : une fausse montre USB, à réserver à une machine jetable car elle pose un pilote.
+- `essais/maj.mjs` : fait une vraie mise à jour de l'application installée, vers une fausse version 9.9.9.
 - `essais/interface.mjs` et `faux-edge.ps1` : pilotent l'application installée avec un faux Edge.
 
 Le catalogue des pays est repris de `app/Donnees/regions.json`. Les styles et le relief suivent le code Mac : un changement dans `Theme.swift`, `Options.swift`, `Relief.swift`, `Chemins.swift`, `Trace.swift` ou `FIT.swift` est à reporter dans `coeur/src`.

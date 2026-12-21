@@ -223,7 +223,7 @@ function profil() {
 
 function actionTrace() {
   const f = m.phase, l = [];
-  if (f.n === 'transfert') return [avance(f.t, 'Ne débranche pas le câble', f.p)];
+  if (f.n === 'transfert') return [avance(f.t, f.d ?? 'Ne débranche pas le câble', f.p)];
   if (t.envoye) l.push(note('ok', 'vert', "Tracé envoyé", "Débranche l'appareil : il le range dans ses parcours."));
   else if (etatMontre()?.marque === 'polar') l.push(h('p.aide', {}, 'Pour une Polar, exporte en GPX puis importe le fichier sur le site Polar Flow.'));
   else if (occupe()) l.push(h('p.aide', {}, "Une carte est en cours. L'envoi sera possible ensuite."));

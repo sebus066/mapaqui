@@ -5,6 +5,7 @@ pub mod chemins;
 pub mod fabrique;
 pub mod fit;
 pub mod grande;
+pub mod maj;
 pub mod options;
 pub mod osm;
 pub mod outils;

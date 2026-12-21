@@ -12,7 +12,7 @@ pub fn web() -> &'static ureq::Agent {
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(60))
         .max_idle_connections_per_host(20)
-        .user_agent("Mapaqui/0.4")
+        .user_agent(concat!("Mapaqui/", env!("CARGO_PKG_VERSION")))
         .build())
 }
 
@@ -104,7 +104,20 @@ pub fn lier_les_enfants() {
         let _ = SetInformationJobObject(j, JobObjectExtendedLimitInformation, &i as *const _ as _, std::mem::size_of_val(&i) as u32);
         let _ = AssignProcessToJobObject(j, GetCurrentProcess());
         // La poignée reste ouverte volontairement : Windows la ferme avec l'application.
+        GROUPE.store(j.0, Ordering::SeqCst);
     }
+}
+#[cfg(windows)]
+static GROUPE: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// Les programmes lancés survivront à l'application : pour l'installateur d'une mise à jour.
+#[cfg(windows)]
+pub fn liberer_les_enfants() {
+    use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
+    let j = GROUPE.load(Ordering::SeqCst);
+    if j.is_null() { return }
+    let i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    unsafe { let _ = SetInformationJobObject(HANDLE(j), JobObjectExtendedLimitInformation, &i as *const _ as _, std::mem::size_of_val(&i) as u32); }
 }
 #[cfg(not(windows))]
 pub fn lier_les_enfants() {}

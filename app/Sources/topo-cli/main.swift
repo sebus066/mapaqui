@@ -44,6 +44,14 @@ if a.count == 5, a[1] == "traces" { // topo-cli traces <outil> <dossier des volu
     } catch { print("ERREUR", error.localizedDescription) }
     exit(0)
 }
+if a.count >= 5, a[1] == "maj" { // topo-cli maj <adresse> <version actuelle> <cible.app> [relancer] : cherche puis installe une mise à jour
+    guard let n = try await MiseAJour.chercher(actuelle: a[3], source: URL(string: a[2])!) else { print("à jour"); exit(0) }
+    print("disponible :", n.version, n.octets)
+    let cible = URL(fileURLWithPath: a[4])
+    do { try await n.installer(cible: cible, identifiant: Bundle(url: cible)?.bundleIdentifier ?? "fr.local.mapaqui") { _ in } } catch { print("refusée :", error.localizedDescription); exit(1) }
+    if a.count > 5 { try MiseAJour.relancer(cible) }
+    print("installée"); exit(0)
+}
 if a.count >= 3, a[1] == "lire" { // topo-cli lire <gpx ou fit>…
     for f in a[2...] {
         do { let (t, n) = try Trace.lire(URL(fileURLWithPath: f)); print(f.split(separator: "/").last!, "«\(t.nom)»", t.points.count, "points", Int(t.distance), "m", t.points[0], "autres :", n) }

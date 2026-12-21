@@ -189,6 +189,19 @@ function demander(titre, texte, boutons) {
     d.querySelector('.boutons button').focus(); // le choix sans risque est présélectionné
   }));
 }
+
+/** À l'ouverture, un échec reste silencieux : on peut très bien travailler sans réseau. */
+async function chercherMaj(demandee) {
+  let n;
+  try { n = await invoke('chercher_maj'); } catch (e) { return demandee && erreur(e); }
+  if (!n) return demandee && demander('Mapaqui est à jour', `Tu as la dernière version, la ${infos.version}.`, [{ t: 'OK' }]);
+  const r = await demander(`Mapaqui ${n.version} est disponible`, `Tu as la version ${infos.version}. Le téléchargement fait ${taille(n.octets)}, puis Mapaqui se rouvre. Tes cartes et tes réglages sont gardés.`,
+    [{ t: 'Plus tard' }, { t: 'Voir les nouveautés' }, { t: 'Mettre à jour', genre: 'principal' }]);
+  if (r === 1) { invoke('ouvrir_site', { site: 'versions' }); return chercherMaj(demandee); }
+  if (r !== 2) return;
+  if (occupe()) return demander('Un travail est en cours', "Attends la fin de la carte ou de l'envoi, puis relance la mise à jour.", [{ t: 'OK' }]);
+  await echange({ n: 'transfert', t: `Téléchargement de Mapaqui ${n.version}`, d: 'Mapaqui se rouvrira toute seule', maj: true }, 'installer_maj', {});
+}
 function erreur(e) { demander('Un problème est survenu', e?.message ?? String(e), [{ t: 'OK' }]); }
 
 // MARK: Affichage
@@ -288,7 +301,7 @@ function afficherAction() {
     if (ici.dataset.n === 'creation') { ici.firstChild.replaceWith(a); return; }
     l.push(a, annulerTravail());
   }
-  if (f.n === 'transfert') l.push(avance(f.t, m.restant ?? 'Ne débranche pas le câble', f.p));
+  if (f.n === 'transfert') l.push(avance(f.t, m.restant ?? f.d ?? 'Ne débranche pas le câble', f.p));
   if (f.n === 'envoi') l.push(avance(`Envoi ${nomme(1)}`, 'Ne débranche pas le câble' + encore(), f.p));
   if (f.n === 'prete') l.push(note('ok', 'vert', `Carte prête, ${taille(f.c.octets)}`, dejaPresente()
       ? `Une carte du même nom est déjà sur ${nomme(0)}. Change le nom, ou supprime l'ancienne avec « Gérer ».`
@@ -487,6 +500,7 @@ async function demarrer() {
     if (dessin && e.target.tagName !== 'INPUT' && (k === 'z' || k === 'y')) { e.preventDefault(); k === 'y' || e.shiftKey ? retablirT() : annulerT(); }
   });
   listen('fermeture', async () => {
+    if (m.phase.maj) return invoke('quitter'); // rien n'est installé tant que le téléchargement n'est pas fini
     const appareil = m.phase.n !== 'creation';
     const r = await demander('Fermer Mapaqui ?', appareil ? "Un échange avec l'appareil est en cours. Attends la fin avant de fermer : une copie interrompue laisserait une carte incomplète." : 'La création en cours sera arrêtée. Ce qui est déjà téléchargé est gardé.', [{ t: 'Continuer le travail' }, { t: 'Fermer quand même', genre: 'danger' }]);
     if (r === 1) invoke('quitter');
@@ -496,5 +510,8 @@ async function demarrer() {
   demarrerTrace(infos.trace);
   toutAfficher();
   actualiserMontre();
+  $('#version').textContent = `Version ${infos.version}`;
+  $('#maj').onclick = () => chercherMaj(true);
+  chercherMaj(false);
 }
 demarrer();

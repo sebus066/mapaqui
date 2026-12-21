@@ -115,6 +115,8 @@ jobs:
           npm install --no-save --no-package-lock --prefix essais playwright-core
           node essais/interface.mjs $exe $env:ESSAI\captures
           if ($LASTEXITCODE) { exit 1 }
+          node essais/maj.mjs $exe $i.FullName $env:ESSAI\captures
+          if ($LASTEXITCODE) { exit 1 }
           Start-Process -Wait "$env:LOCALAPPDATA\Mapaqui\uninstall.exe" /S
           Start-Sleep 5
           if (Test-Path $exe) { throw 'désinstallation incomplète' }

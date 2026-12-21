@@ -10,7 +10,7 @@
 
 *Mapa* + *aquí* : « la carte d'ici », en catalan.
 
-Application pour Mac et Windows qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
+Application pour Mac et Windows qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes et les tracés déjà présents sur l'appareil.
 
 Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou un pays ou une région à choisir parmi 547. Les données d'un pays sont téléchargées chez Geofabrik au moment où on le demande, puis gardées sur l'ordinateur. Un téléchargement interrompu reprend là où il s'est arrêté.
 
@@ -20,13 +20,17 @@ Le contenu de la carte se choisit case par case : 36 éléments (sentiers, rando
 
 ## Tracés
 
-Mapaqui crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied, en vélo de route (goudron et pistes cyclables) ou en VTT (pistes et sentiers d'abord). Elle affiche la distance, le dénivelé, une durée estimée et le profil. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
+Mapaqui crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied, en vélo de route (goudron et pistes cyclables) ou en VTT (pistes et sentiers d'abord). Elle affiche la distance, le dénivelé, une durée estimée et le profil. On peut boucler, revenir par le même chemin ou inverser le sens. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
 
 La fenêtre « Gérer » liste aussi les tracés de l'appareil : les ouvrir, en garder une copie, les supprimer ou en ajouter.
 
-Fonds de carte au choix à l'écran : Topo, OSM, Vélo, IGN (France), Satellite et, sur Mac, Plan, avec les itinéraires balisés de randonnée, de vélo ou de VTT par-dessus.
+![Une boucle VTT de 10 km avec son profil, version Windows](notice/images/trace.png)
 
-![Une boucle de 11,6 km avec son profil](notice/images/trace.png)
+| Les fonds de carte | Les tracés de l'appareil |
+| --- | --- |
+| ![Menu des fonds : OSM, Topo, Vélo, IGN, Satellite, et itinéraires balisés](notice/images/fonds.png) | ![Liste des tracés, à ouvrir, copier ou supprimer](notice/images/gerer-traces.png) |
+
+Les fonds servent à l'écran, ils ne changent pas la carte envoyée. Le Mac a en plus le Plan d'Apple.
 
 ## Cartes
 
@@ -46,16 +50,20 @@ Fonds de carte au choix à l'écran : Topo, OSM, Vélo, IGN (France), Satellite 
 2. Glisse Mapaqui dans le dossier Applications et ouvre-le.
 3. L'app n'est pas vérifiée par Apple, donc macOS la bloque la première fois. Va dans Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
 
-La suite est expliquée pas à pas dans la [notice](notice/Mapaqui-notice.pdf).
-
 ### Sur Windows
 
-1. Télécharge le fichier `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la [version 0.2.0](https://github.com/sebus066/mapaqui/releases/tag/v0.2.0). Il faut Windows 10 ou 11 en 64 bits.
+1. Télécharge le fichier `.exe` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest). Il faut Windows 10 ou 11 en 64 bits.
 2. Ouvre-le. L'app n'est pas signée, donc Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 
-L'installateur 0.2.0 n'a ni les tracés, ni les points remarquables. Le code de la version Windows les contient maintenant, comme sur Mac, mais cet installateur-là n'est pas encore publié.
+La version Windows fait la même chose que la version Mac. Elle a été essayée sur des machines Windows de GitHub avec des appareils simulés. Elle n'a encore jamais été essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS. Le détail est dans [windows/README.md](windows/README.md).
 
-La version 0.2.0 a été essayée sur des machines Windows de GitHub avec des appareils simulés. Elle n'a encore jamais été essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS. Le détail est dans [windows/README.md](windows/README.md).
+La suite est expliquée pas à pas, pour Mac et Windows, dans la [notice](notice/Mapaqui-notice.pdf).
+
+### Mises à jour
+
+À partir de la version 0.5.0, Mapaqui cherche une nouvelle version à chaque ouverture et demande avant de l'installer. On peut aussi chercher soi-même : dans le menu Mapaqui sur Mac, en bas du panneau sur Windows. Pour une version plus ancienne, il faut installer la nouvelle à la main une fois.
+
+L'application interroge seulement la page des versions de ce projet sur GitHub. Le fichier téléchargé est comparé à l'empreinte publiée par GitHub avant de remplacer quoi que ce soit.
 
 ## Appareils
 
@@ -95,7 +103,7 @@ L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome :
 - `windows` : version Windows (Rust et Tauri), avec son propre [README](windows/README.md).
 - `notice` : notice d'utilisation, produite par `notice/construire.sh`.
 - `app/logo.swift` : dessine l'icône, le logo et la bannière à partir du relief réel du Canigó.
-- `app/paquet.sh` : fabrique le `.dmg` à distribuer.
+- `app/paquet.sh` : fabrique le `.dmg` à distribuer. Les mises à jour cherchent dans la dernière version publiée un fichier finissant par `-Mac.dmg` ou `-setup.exe`.
 - `app/Donnees` : catalogue mondial et contours simplifiés (Geofabrik), produit par `app/catalogue.swift`.
 - `app/Sources/topo-cli` : fabrication en ligne de commande, pour les essais. `TOPO_GARDER=1` conserve les fichiers intermédiaires.
 - `TOPO_ESSAI=1 ./app/construire.sh` construit une copie séparée ; `TOPO_VOLUMES=<dossier>` y remplace `/Volumes` par une fausse montre.
