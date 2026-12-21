@@ -1,5 +1,6 @@
 import AppKit
 // Dessine le logo : relief réel du Canigó (Terrain Tiles) et montre outdoor. swiftc -O logo.swift && ./logo <dossier des tuiles> icone.png
+// Écrit aussi logo-clair.png et logo-sombre.png : le logo avec le nom, pour fond clair et fond sombre.
 let dossier = CommandLine.arguments[1], sortie = CommandLine.arguments[2]
 let zoom = 13, cote = 6, n = cote * 256
 let lat = 42.5190, lon = 2.4567, monde = Double(1 << zoom)
@@ -120,17 +121,17 @@ dans {
     g.addPath(cadre); g.clip()
     g.draw(carte(vive: false), in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
     g.drawRadialGradient(deg([col(0x04090D, 0), col(0x04090D, 0.55)], [0.45, 1]), startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 600, options: tout)
-    g.translateBy(x: 512, y: 512); g.rotate(by: -0.30)
+    g.translateBy(x: 512, y: 512); g.rotate(by: -0.30); g.scaleBy(x: 0.77, y: 0.77)
     let R: CGFloat = 296
     // Bracelet
     let sangle = CGMutablePath(); for s in [1, -1] as [CGFloat] {
-        sangle.move(to: CGPoint(x: -176, y: s * 190)); sangle.addLine(to: CGPoint(x: 176, y: s * 190)); sangle.addLine(to: CGPoint(x: 150, y: s * 640)); sangle.addLine(to: CGPoint(x: -150, y: s * 640)); sangle.closeSubpath()
+        sangle.move(to: CGPoint(x: -176, y: s * 190)); sangle.addLine(to: CGPoint(x: 176, y: s * 190)); sangle.addLine(to: CGPoint(x: 150, y: s * 760)); sangle.addLine(to: CGPoint(x: -150, y: s * 760)); sangle.closeSubpath()
     }
     dans { g.setShadow(offset: CGSize(width: 10, height: -26), blur: 60, color: col(0, 0.75)); g.addPath(sangle); g.setFillColor(col(0x16191D)); g.fillPath() }
     dans { g.addPath(sangle); g.clip()
         g.drawLinearGradient(deg([col(0x0D0F12), col(0x2D3238), col(0x23272C), col(0x0B0D0F)], [0, 0.22, 0.7, 1]), start: CGPoint(x: -176, y: 0), end: CGPoint(x: 176, y: 0), options: tout)
-        for s in [1, -1] as [CGFloat] { for i in 0..<5 {
-            let y = s * (372 + CGFloat(i) * 44); g.addPath(bloc(CGRect(x: -88, y: y - 9, width: 176, height: 18), 9)); g.setFillColor(col(0x07080A)); g.fillPath()
+        for s in [1, -1] as [CGFloat] { for i in 0..<8 {
+            let y = s * (376 + CGFloat(i) * 44); g.addPath(bloc(CGRect(x: -88, y: y - 9, width: 176, height: 18), 9)); g.setFillColor(col(0x07080A)); g.fillPath()
             g.setStrokeColor(col(0xFFFFFF, 0.10)); g.setLineWidth(2); g.move(to: CGPoint(x: -80, y: y - 10)); g.addLine(to: CGPoint(x: 80, y: y - 10)); g.strokePath()
         } } }
     // Boutons : trois à gauche, deux à droite
@@ -148,10 +149,6 @@ dans {
     dans { g.addEllipse(in: rond(R)); g.clip(); metal([0x8E969D, 0xF4F6F7, 0x9AA2A9, 0x5B6269, 0xB9C0C5, 0x6A7178, 0x4B5157, 0xDDE1E4, 0x7D858C], 0.9)
         g.setLineWidth(1); for i in 0..<46 { let r = R - CGFloat(i); g.setStrokeColor(i % 2 == 0 ? col(0xFFFFFF, 0.07) : col(0, 0.09)); g.strokeEllipse(in: rond(r)) } }
     g.setLineWidth(3); g.setStrokeColor(col(0xFFFFFF, 0.55)); g.strokeEllipse(in: rond(R - 2)); g.setStrokeColor(col(0, 0.5)); g.strokeEllipse(in: rond(R + 1))
-    // Vis
-    for a in [45, 135, 225, 315] as [CGFloat] { dans { g.rotate(by: a * .pi / 180); g.translateBy(x: R - 25, y: 0)
-        g.setFillColor(col(0x24282C)); g.fillEllipse(in: rond(13)); dans { g.addEllipse(in: rond(11)); g.clip(); metal([0xAAB1B7, 0x5A6167, 0xDCE0E3, 0x686F76], 0) }
-        g.rotate(by: a); g.setFillColor(col(0x1B1E21)); g.fill(CGRect(x: -9, y: -2, width: 18, height: 4)) } }
     // Rehaut noir gradué
     let E: CGFloat = 248
     g.setFillColor(col(0x050607)); g.fillEllipse(in: rond(E))
@@ -177,4 +174,25 @@ dans { g.addPath(bloc(CGRect(x: 102, y: 102, width: 820, height: 820), 183)); g.
 let f = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 f.interpolationQuality = .high; f.draw(g.makeImage()!, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
 try! NSBitmapImageRep(cgImage: f.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: sortie))
+
+// Logo avec le nom ; le point du « i » est le repère de la carte.
+for (nom, encre) in [("logo-clair", 0x14202B), ("logo-sombre", 0xF5F3EE)] {
+    let H = 520, police = NSFont(name: "AvenirNext-Bold", size: 330)!
+    let ligne = CTLineCreateWithAttributedString(NSAttributedString(string: "Mapaqu\u{0131}", attributes: [.font: police, .kern: -7, NSAttributedString.Key(kCTForegroundColorAttributeName as String): col(encre)]))
+    let large = CTLineGetTypographicBounds(ligne, nil, nil, nil), L = 20 + 480 + 70 + Int(large) + 30
+    let c = CGContext(data: nil, width: L, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.interpolationQuality = .high
+    let k = 480.0 / 824; c.draw(g.makeImage()!, in: CGRect(x: 20 - 100 * k, y: 20 - 100 * k, width: 1024 * k, height: 1024 * k))
+    let base = (CGFloat(H) - police.capHeight) / 2 + 14
+    c.textPosition = CGPoint(x: 570, y: base); CTLineDraw(ligne, c)
+    // Repère centré sur la tige du i
+    let tige = CTLineGetOffsetForStringIndex(ligne, 6, nil), glyphe = CTLineGetGlyphRuns(ligne) as! [CTRun]
+    var boites = [CGRect](repeating: .zero, count: 7), ids = [CGGlyph](repeating: 0, count: 7)
+    CTRunGetGlyphs(glyphe[0], CFRange(location: 0, length: 7), &ids); CTFontGetBoundingRectsForGlyphs(police, .horizontal, ids, &boites, 7)
+    let x = 570 + tige + boites[6].midX, pointe = base + police.xHeight + 16, ray: CGFloat = 46, y = pointe + 96
+    c.move(to: CGPoint(x: x, y: pointe)); c.addArc(center: CGPoint(x: x, y: y), radius: ray, startAngle: .pi + 0.5, endAngle: 2 * .pi - 0.5, clockwise: true); c.closePath()
+    c.setFillColor(col(0xDA121A)); c.fillPath()
+    c.setBlendMode(.clear); c.fillEllipse(in: CGRect(x: x - 18, y: y - 18, width: 36, height: 36)); c.setBlendMode(.normal)
+    try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: sortie).deletingLastPathComponent().appendingPathComponent(nom + ".png"))
+}
 print("sommet", doux[sy * n + sx], "m")

@@ -1,6 +1,7 @@
-<p align="center"><img src="app/icone.png" width="260" alt="Logo de Mapaqui : une montre outdoor posée sur une carte du Canigó"></p>
-
-<h1 align="center">Mapaqui</h1>
+<h1 align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="app/logo-sombre.png">
+  <img src="app/logo-clair.png" width="560" alt="Mapaqui">
+</picture></h1>
 
 <p align="center"><strong>« La carte d'ici », en catalan.</strong><br>
 Des cartes du monde entier pour ta montre Garmin et ton GPS vélo.</p>
