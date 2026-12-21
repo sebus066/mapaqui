@@ -11,8 +11,14 @@ if a.count == 5, a[1] == "volume" { // topo-cli volume <outil> <dossier des volu
     print(try await m.etat() as Any)
     try await m.envoyer(c) { _ in }
     do { try await m.envoyer(c) { _ in } } catch { print("2e envoi refusé : \(error.localizedDescription)") }
-    do { try await m.supprimer("gmapbmap.img") } catch { print("suppression refusée : \(error.localizedDescription)") }
-    print(try await m.etat()!.cartes.map(\.fichier)); try await m.supprimer(f.lastPathComponent); print(try await m.etat()!.cartes.map(\.fichier))
+    for x in try await m.etat()!.cartes {
+        do { try await m.recuperer(x, vers: URL(fileURLWithPath: a[3] + "/copie-" + x.fichier)) { _ in }; print("copiée :", x.fichier) } catch { print("copie refusée, \(x.fichier) : \(error.localizedDescription)") }
+    }
+    do { try await m.supprimer(CarteMontre(fichier: "MapEssai.img", octets: 1)) } catch { print("taille différente : \(error.localizedDescription)") }
+    for n in ["gmapbmap.img", "GMAPPROM.IMG", "D1234567A.img", "../secret.img", "GarminDevice.xml"] {
+        do { try await m.supprimer(CarteMontre(fichier: n, octets: 2)); print("DANGER", n) } catch { print("refusée, \(n) : \(error.localizedDescription)") }
+    }
+    print(try await m.etat()!.cartes.map(\.fichier)); for x in try await m.etat()!.cartes where x.modifiable { try await m.supprimer(x) }; print(try await m.etat()!.cartes.map(\.fichier))
     exit(0)
 }
 if a.count == 8, a[1] == "region" {

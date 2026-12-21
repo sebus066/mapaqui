@@ -3,8 +3,11 @@
 set -e
 cd "${0:A:h}"
 swift build -c release 2>&1 | { grep -vE '^\[|built for newer' || true }
-A="dist/Topo Montre.app/Contents"
-rm -rf "dist/Topo Montre.app"; mkdir -p $A/MacOS $A/Resources
+# TOPO_ESSAI=1 : construit une copie séparée, sans remplacer l'application en service.
+N="Topo Montre"; I="fr.local.topomontre"
+[[ -n "$TOPO_ESSAI" ]] && N="Topo Montre Essai" I="fr.local.topomontre.essai"
+A="dist/$N.app/Contents"
+rm -rf "dist/$N.app"; mkdir -p $A/MacOS $A/Resources
 cp .build/release/TopoMontre .build/release/montre-mtp $A/MacOS/
 cp -R Ressources/ $A/Resources/
 cp Donnees/regions.json $A/Resources/
@@ -14,8 +17,8 @@ cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>fr.local.topomontre</string>
-<key>CFBundleName</key><string>Topo Montre</string>
+<key>CFBundleIdentifier</key><string>$I</string>
+<key>CFBundleName</key><string>$N</string>
 <key>CFBundleExecutable</key><string>TopoMontre</string>
 <key>CFBundleIconFile</key><string>icone</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -28,5 +31,5 @@ cat > $A/Info.plist <<P
 <key>NSHumanReadableCopyright</key><string>Données © les contributeurs d'OpenStreetMap (ODbL). Relief : Terrain Tiles. Fabrication : mkgmap (GPL).</string>
 </dict></plist>
 P
-codesign --force --deep -s - "dist/Topo Montre.app" 2>&1 | grep -v replacing || true
-du -sh "dist/Topo Montre.app"
+codesign --force --deep -s - "dist/$N.app" 2>&1 | grep -v replacing || true
+du -sh "dist/$N.app"

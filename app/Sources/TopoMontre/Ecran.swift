@@ -29,7 +29,7 @@ struct Ecran: View {
             }
         }
         .ignoresSafeArea()
-        .alert("Un problème est survenu", isPresented: .init(get: { m.alerte != nil }, set: { if !$0 { m.alerte = nil } })) {
+        .alert("Un problème est survenu", isPresented: .init(get: { m.alerte != nil && !m.gestion }, set: { if !$0 { m.alerte = nil } })) {
             Button("OK") {}
         } message: { Text(m.alerte ?? "") }
     }

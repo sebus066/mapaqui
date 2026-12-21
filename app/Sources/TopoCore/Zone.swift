@@ -15,6 +15,32 @@ public struct Zone: Equatable, Codable, Sendable {
     public var hauteurKm: Double { (nord - sud) * 110.57 }
     public var surfaceKm2: Double { largeurKm * hauteurKm }
 
+    /// Vrai si le rectangle rencontre l'un de ces polygones (anneaux [longitude, latitude]).
+    func touche(_ anneaux: [[[Double]]]) -> Bool {
+        for a in anneaux where a.count > 2 {
+            var dedans = false // coin sud-ouest dans le polygone
+            var p = a[a.count - 1]
+            for q in a {
+                if coupe(p, q) { return true }
+                if (p[1] > sud) != (q[1] > sud), ouest < (q[0] - p[0]) * (sud - p[1]) / (q[1] - p[1]) + p[0] { dedans.toggle() }
+                p = q
+            }
+            if dedans { return true }
+        }
+        return false
+    }
+
+    /// Le segment passe-t-il dans le rectangle ? (Liang-Barsky)
+    private func coupe(_ p: [Double], _ q: [Double]) -> Bool {
+        var debut = 0.0, fin = 1.0
+        let dx = q[0] - p[0], dy = q[1] - p[1]
+        let bords: [(Double, Double)] = [(-dx, p[0] - ouest), (dx, est - p[0]), (-dy, p[1] - sud), (dy, nord - p[1])]
+        for (d, e) in bords {
+            if d == 0 { if e < 0 { return false } } else if d < 0 { debut = max(debut, e / d) } else { fin = min(fin, e / d) }
+        }
+        return debut <= fin
+    }
+
     /// Découpe en morceaux d'au plus `pas` degrés de côté.
     func morceaux(_ pas: Double) -> [Zone] {
         let nx = max(1, Int(((est - ouest) / pas).rounded(.up))), ny = max(1, Int(((nord - sud) / pas).rounded(.up)))

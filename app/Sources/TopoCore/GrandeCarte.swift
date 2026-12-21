@@ -2,6 +2,11 @@ import Foundation
 
 public struct Region: Identifiable, Equatable, Codable, Sendable {
     public let id, nom, chemin: String
+    /// Numéro stable : il identifie les morceaux de cette carte sur la montre.
+    public let num: Int
+    public let parent, continent: String?
+    /// `false` là où les noms sont écrits dans un autre alphabet.
+    public let latin: Bool?
     /// Contours simplifiés : liste d'anneaux [longitude, latitude].
     public let contours: [[[Double]]]
 
@@ -10,10 +15,15 @@ public struct Region: Identifiable, Equatable, Codable, Sendable {
         return (try? JSONDecoder().decode([Region].self, from: d)) ?? []
     }
     public var emprise: Zone {
-        let p = contours.joined()
+        var p = Array(contours.joined())
+        // De part et d'autre du 180e méridien (Fidji, Russie…) : on cadre sur le côté du plus grand morceau.
+        if contours.count > 1, let o = p.map({ $0[0] }).min(), let e = p.map({ $0[0] }).max(), e - o > 180, let x = contours.first?.first?[0] {
+            p = contours.filter { ($0.first?[0] ?? 0) * x > 0 }.flatMap { $0 }
+        }
         return Zone(ouest: p.map { $0[0] }.min() ?? 0, sud: p.map { $0[1] }.min() ?? 0, est: p.map { $0[0] }.max() ?? 1, nord: p.map { $0[1] }.max() ?? 1)
     }
-    public var estFrance: Bool { id == "france" }
+    /// Grand territoire : courbes plus espacées par défaut, pour tenir dans la montre.
+    public var vaste: Bool { emprise.surfaceKm2 > 150_000 }
     var url: URL { URL(string: "https://download.geofabrik.de/\(chemin)-latest.osm.pbf")! }
 }
 
@@ -22,6 +32,9 @@ public struct EtatRegion: Equatable, Sendable {
     public var octetsATelecharger: Int64
     public var pretes: Bool
     public var date: Date?
+    public var octetsSource: Int64 = 0
+    /// Au-delà, la carte dépasserait à coup sûr les 4 Go qu'une montre accepte.
+    public var tropGrande: Bool { octetsSource > 8_000_000_000 }
 }
 
 /// Régions et France entière : fichier complet d'OpenStreetMap, découpé, enrichi du relief, puis assemblé.
@@ -41,6 +54,9 @@ public struct GrandeCarte: Sendable {
     private func terminer(_ d: URL) throws { try Data().write(to: d.appendingPathComponent("fini")) }
     private func taille(_ u: URL) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size]) as? Int64) ?? 0 }
 
+    /// Régions dont les données sont déjà prêtes sur ce Mac.
+    public func pretes(_ r: [Region]) -> Set<String> { Set(r.filter { fini(morceaux($0)) }.map(\.id)) }
+
     public func etat(_ r: Region) async -> EtatRegion {
         let m = morceaux(r)
         if fini(m) {
@@ -49,7 +65,7 @@ public struct GrandeCarte: Sendable {
         }
         let total = await tete(r).taille
         let deja = max(taille(dossier(r).appendingPathComponent("source.osm.pbf")), taille(dossier(r).appendingPathComponent("source.osm.pbf.partiel")))
-        return EtatRegion(octetsATelecharger: max(0, total - deja), pretes: false, date: nil)
+        return EtatRegion(octetsATelecharger: max(0, total - deja), pretes: false, date: nil, octetsSource: total)
     }
 
     /// Efface les données d'une région (elles pourront être retéléchargées).
@@ -90,6 +106,7 @@ public struct GrandeCarte: Sendable {
         let marque = d.appendingPathComponent("version.txt")
         if fm.fileExists(atPath: final.path) { return final }
         let t = await tete(r)
+        guard !EtatRegion(octetsATelecharger: 0, pretes: false, octetsSource: t.taille).tropGrande else { throw Souci("« \(r.nom) » est trop grand pour tenir sur un appareil Garmin. Choisis plutôt une de ses régions.") }
         guard t.taille > 0 else { throw Souci("Le serveur Geofabrik ne répond pas. Vérifie ta connexion Internet, puis réessaie.") }
         // Le fichier change chaque jour : on ne reprend un téléchargement que si c'est encore le même.
         if (try? String(contentsOf: marque, encoding: .utf8)) != t.version { try? fm.removeItem(at: partiel) }
@@ -152,8 +169,7 @@ public struct GrandeCarte: Sendable {
     private var memoire: Int { max(3, min(14, Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) / 2)) }
 
     /// Numéros de morceaux propres à chaque région, pour que plusieurs cartes cohabitent sur la montre.
-    private func numero(_ r: Region) -> Int { 58_000_001 + rang(r) * 3000 }
-    private func rang(_ r: Region) -> Int { Region.toutes(ressources).firstIndex { $0.id == r.id } ?? 60 }
+    private func numero(_ r: Region) -> Int { 58_000_001 + r.num * 3000 }
 
     private func lireAires(_ r: Region) throws -> [(id: String, zone: Zone)] {
         // « 58000001: 1900544,409600 to 1978368,444416 », en unités Garmin (360° = 2^24)
@@ -177,7 +193,7 @@ public struct GrandeCarte: Sendable {
         try await withThrowingTaskGroup(of: Void.self) { g in
             var suite = reste.makeIterator()
             @Sendable func un(_ a: (id: String, zone: Zone)) async throws {
-                let c = try await Relief.charger(a.zone, cache: altitudes) { _ in }.courbes(tous: pas, zone: a.zone, tolerance: 0.25)
+                let c = try await Relief.courbesParBlocs(a.zone, contours: r.contours, tous: pas, tolerance: 0.25, cache: altitudes)
                 try PBF.blocs(c).write(to: d.appendingPathComponent(a.id), options: .atomic)
             }
             for _ in 0..<max(2, ProcessInfo.processInfo.activeProcessorCount - 4) { if let a = suite.next() { g.addTask { try await un(a) } } }
@@ -200,7 +216,7 @@ public struct GrandeCarte: Sendable {
         try fm.createDirectory(at: atelier, withIntermediateDirectories: true)
         let garder = ProcessInfo.processInfo.environment["TOPO_GARDER"] != nil // diagnostic
         defer { if !garder { try? fm.removeItem(at: atelier) } }
-        let famille = 8100 + rang(r)
+        let famille = 8100 + r.num
         let (style, typ) = try StyleCarte(theme: theme, options: options).ecrire(depuis: ressources.appendingPathComponent("style"), dans: atelier, famille: famille)
 
         let titre = nom.folding(options: .diacriticInsensitive, locale: nil)
@@ -217,7 +233,7 @@ public struct GrandeCarte: Sendable {
         area-name: \(titre)
         draw-priority: 28
         copyright-message: OpenStreetMap contributors
-        name-tag-list: name:fr,name
+        name-tag-list: \(Fabrique.noms(latin: r.latin ?? true))
         style-file: \(style.path)
         output-dir: \(atelier.path)
         max-jobs: \(max(1, min(ProcessInfo.processInfo.activeProcessorCount - 2, memoire * 2 / 3)))
@@ -237,11 +253,11 @@ public struct GrandeCarte: Sendable {
         let config = atelier.appendingPathComponent("carte.args")
         try c.write(to: config, atomically: true, encoding: .utf8)
 
-        let prefixe = String(numero(r)).prefix(3), n = Double(max(1, aires.count))
+        let noms = Set(aires.map { $0.id + ".img" }), n = Double(max(1, aires.count))
         let img = atelier.appendingPathComponent("gmapsupp.img")
         try await suivre({
             let f = (try? FileManager.default.contentsOfDirectory(atPath: atelier.path)) ?? []
-            return 0.95 * Double(f.filter { $0.hasPrefix(prefixe) && $0.hasSuffix(".img") }.count) / n
+            return 0.95 * Double(f.filter(noms.contains).count) / n
         }, av) {
             let x = try await lancer(java, ["-Xmx\(memoire)g", "-Djava.awt.headless=true", "-jar", ressources.appendingPathComponent("mkgmap/mkgmap.jar").path, "-c", config.path], dans: atelier)
             if garder { try? x.sortie.write(to: atelier.appendingPathComponent("mkgmap.log"), atomically: true, encoding: .utf8) }
@@ -251,7 +267,7 @@ public struct GrandeCarte: Sendable {
         }
         let o = taille(img)
         guard o < 4_290_000_000 else {
-            throw Souci("La carte ferait \(o / 100_000_000 / 10) Go : la montre n'accepte pas de fichier de plus de 4 Go. Désactive les bâtiments ou espace les courbes de niveau.")
+            throw Souci("La carte ferait \(o / 100_000_000 / 10) Go : les appareils Garmin n'acceptent pas de fichier de plus de 4 Go. Désactive les bâtiments ou espace les courbes de niveau.")
         }
         let nomMontre = "TM_\(base).img", final = travail.appendingPathComponent(nomMontre)
         try? fm.removeItem(at: final)

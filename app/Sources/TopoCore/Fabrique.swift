@@ -7,7 +7,7 @@ public enum Etape: Int, CaseIterable, Sendable {
         case .donnees: "Téléchargement de la carte"
         case .decoupe: "Découpage en morceaux"
         case .relief: "Calcul du relief"
-        case .fabrication: "Fabrication pour la montre"
+        case .fabrication: "Fabrication de la carte"
         }
     }
 }
@@ -44,6 +44,26 @@ public struct Fabrique: Sendable {
     public init(ressources: URL, travail: URL) {
         self.ressources = ressources.absoluteURL.standardizedFileURL
         self.travail = travail.absoluteURL.standardizedFileURL
+    }
+
+    /// Hors alphabet latin, le nom anglais est bien plus lisible qu'une translittération automatique.
+    static func noms(latin: Bool) -> String { latin ? "name:fr,name" : "name:fr,name:en,int_name,name:latin,name" }
+
+    /// Part des noms écrits dans un autre alphabet, à partir du fichier OpenStreetMap.
+    static func estLatin(_ morceaux: [Data]) -> Bool {
+        var latins = 0, autres = 0
+        let motif = Data("<tag k=\"name\" v=\"".utf8)
+        for d in morceaux {
+            var i = d.startIndex
+            while latins + autres < 5000, let r = d.range(of: motif, in: i..<d.endIndex) {
+                i = r.upperBound
+                let v = String(decoding: d[i..<(d[i...].firstIndex(of: 34) ?? d.endIndex)], as: UTF8.self)
+                let l = v.unicodeScalars.filter { $0.properties.isAlphabetic }
+                guard !l.isEmpty else { continue }
+                if l.filter({ $0.value > 0x24F && !(0x1E00...0x1EFF).contains($0.value) }).count * 2 > l.count { autres += 1 } else { latins += 1 }
+            }
+        }
+        return autres * 3 <= latins + autres
     }
 
     static let mer = "multipolygon,extend-sea-sectors,close-gaps=6000,floodblocker"
@@ -94,7 +114,7 @@ public struct Fabrique: Sendable {
             "--generate-sea=\(Self.mer)",
             "--family-id=\(famille)", "--product-id=1", "--family-name=\(titre)", "--series-name=\(titre)", "--area-name=\(titre)",
             "--mapname=\(numero)", "--description=\(titre)", "--draw-priority=28",
-            "--copyright-message=OpenStreetMap contributors", "--name-tag-list=name:fr,name",
+            "--copyright-message=OpenStreetMap contributors", "--name-tag-list=\(Self.noms(latin: Self.estLatin(brut)))",
             "--style-file=\(style.path)", "--output-dir=\(atelier.path)", osm.path, typ.path,
         ], dans: atelier)
         if garder { try? r.sortie.write(to: atelier.appendingPathComponent("mkgmap.log"), atomically: true, encoding: .utf8) }

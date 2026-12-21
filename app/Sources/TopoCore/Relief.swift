@@ -25,11 +25,17 @@ struct Courbe {
 /// Courbes de niveau calculées à partir de tuiles d'altitude publiques (Terrain Tiles, AWS).
 struct Relief {
     static let z = 12
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpMaximumConnectionsPerHost = 20
+        c.timeoutIntervalForRequest = 30
+        return URLSession(configuration: c)
+    }()
     var larg = 0, haut = 0, x0 = 0, y0 = 0
     var alt: [Float] = []
 
     private static func pixel(_ lon: Double, _ lat: Double) -> (Double, Double) {
-        let n = Double(1 << z) * 256, r = lat * .pi / 180
+        let n = Double(1 << z) * 256, r = max(-85.05, min(85.05, lat)) * .pi / 180 // limites des tuiles
         return ((lon + 180) / 360 * n, (1 - log(tan(r) + 1 / cos(r)) / .pi) / 2 * n)
     }
 
@@ -41,17 +47,54 @@ struct Relief {
 
     static func charger(_ zone: Zone, cache: URL? = nil, avancement: @escaping @Sendable (Double) -> Void) async throws -> Relief {
         let a = pixel(zone.ouest, zone.nord), b = pixel(zone.est, zone.sud)
-        let x0 = Int(a.0) - 2, y0 = Int(a.1) - 2, x1 = Int(b.0) + 2, y1 = Int(b.1) + 2
+        return try await charger(Int(a.0) - 2, Int(a.1) - 2, Int(b.0) + 2, Int(b.1) + 2, cache, avancement)
+    }
+
+    /// Grand morceau de carte : calcul bloc par bloc (une tuile de niveau 9, soit 2048 points de côté).
+    /// La mémoire reste bornée, et la pleine mer est sautée sans télécharger ses altitudes.
+    /// Les blocs hors du pays sont sautés aussi : OpenStreetMap n'y a rien livré.
+    static func courbesParBlocs(_ zone: Zone, contours: [[[Double]]], tous pas: Int, tolerance: Double, cache: URL) async throws -> [Courbe] {
+        let a = pixel(zone.ouest, zone.nord), b = pixel(zone.est, zone.sud)
+        let x0 = Int(a.0), y0 = Int(a.1), x1 = Int(b.0), y1 = Int(b.1), n = 2048
+        func coin(_ i: Int, _ j: Int) -> (lon: Double, lat: Double) {
+            (Double(i) / 512 * 360 - 180, atan(sinh(.pi * (1 - 2 * Double(j) / 512))) * 180 / .pi)
+        }
+        let blocs = (y0 / n...y1 / n).flatMap { j in (x0 / n...x1 / n).map { ($0, j) } }.filter { i, j in
+            let u = coin(i, j), v = coin(i + 1, j + 1)
+            return Zone(ouest: u.lon, sud: v.lat, est: v.lon, nord: u.lat).touche(contours)
+        }
+        var terre: [(Int, Int)] = []
+        for lot in stride(from: 0, to: blocs.count, by: 8).map({ blocs[$0..<min($0 + 8, blocs.count)] }) {
+            try await withThrowingTaskGroup(of: (Int, Int, Bool).self) { g in
+                for (i, j) in lot { g.addTask {
+                    let px = try await tuile(i & 511, j, cache, z: 9)
+                    // Rouge × 256 + vert > 32768 : au-dessus du niveau de la mer.
+                    return (i, j, stride(from: 0, to: px.count, by: 4).contains { Int(px[$0]) * 256 + Int(px[$0 + 1]) > 32768 })
+                } }
+                for try await (i, j, t) in g where t { terre.append((i, j)) }
+            }
+        }
+        var sortie: [Courbe] = []
+        for (i, j) in terre {
+            try Task.checkCancellation()
+            // Un point de marge pour l'adoucissement ; deux blocs voisins partagent leur dernière rangée.
+            let r = try await charger(max(x0, i * n) - 1, max(y0, j * n) - 1, min(x1, (i + 1) * n - 1) + 2, min(y1, (j + 1) * n - 1) + 2, cache) { _ in }
+            sortie += r.courbes(tous: pas, zone: zone, tolerance: tolerance, marge: 1)
+        }
+        return sortie
+    }
+
+    private static func charger(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ cache: URL?, _ avancement: @escaping @Sendable (Double) -> Void) async throws -> Relief {
         var r = Relief()
         r.x0 = x0; r.y0 = y0; r.larg = x1 - x0 + 1; r.haut = y1 - y0 + 1
         r.alt = [Float](repeating: .nan, count: r.larg * r.haut)
-        let tuiles = (y0 / 256...y1 / 256).flatMap { ty in (x0 / 256...x1 / 256).map { ($0, ty) } }
+        let tuiles = (max(0, y0 >> 8)...min((1 << z) - 1, y1 >> 8)).flatMap { ty in ((x0 >> 8)...(x1 >> 8)).map { ($0, ty) } }
         var faits = 0
-        for lot in stride(from: 0, to: tuiles.count, by: 4).map({ Array(tuiles[$0..<min($0 + 4, tuiles.count)]) }) {
+        for lot in stride(from: 0, to: tuiles.count, by: 10).map({ Array(tuiles[$0..<min($0 + 10, tuiles.count)]) }) {
             try await withThrowingTaskGroup(of: (Int, Int, [UInt8]).self) { g in
-                for (tx, ty) in lot { g.addTask { (tx, ty, try await Self.tuile(tx, ty, cache)) } }
+                for (tx, ty) in lot { g.addTask { (tx, ty, try await Self.tuile(tx & ((1 << z) - 1), ty, cache)) } }
                 for try await (tx, ty, px) in g {
-                    for j in 0..<256 {
+                    for j in 0..<256 where !px.isEmpty {
                         let gy = ty * 256 + j - y0
                         guard gy >= 0, gy < r.haut else { continue }
                         for i in 0..<256 {
@@ -70,13 +113,16 @@ struct Relief {
         return r
     }
 
-    private static func tuile(_ x: Int, _ y: Int, _ cache: URL?) async throws -> [UInt8] {
+    private static func tuile(_ x: Int, _ y: Int, _ cache: URL?, z: Int = Self.z) async throws -> [UInt8] {
         let url = URL(string: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/\(z)/\(x)/\(y).png")!
         let local = cache?.appendingPathComponent("\(z)-\(x)-\(y).png")
         if let local, let d = try? Data(contentsOf: local), let px = pixels(d) { return px }
         for essai in 0..<5 {
             try Task.checkCancellation()
-            if let (d, rep) = try? await URLSession.shared.data(from: url), (rep as? HTTPURLResponse)?.statusCode == 200, let px = pixels(d) {
+            let rep = try? await session.data(from: url)
+            let code = (rep?.1 as? HTTPURLResponse)?.statusCode
+            if code == 404 || code == 403 { return [] } // pas d'altitude ici : ni relief, ni erreur
+            if code == 200, let d = rep?.0, let px = pixels(d) {
                 if let local { try? d.write(to: local, options: .atomic) }
                 return px
             }
@@ -111,15 +157,15 @@ struct Relief {
     }
 
     /// Méthode des carrés mobiles : segments par cellule, puis chaînage par arête commune.
-    func courbes(tous pas: Int, zone: Zone, tolerance: Double = 0.12) -> [Courbe] {
+    func courbes(tous pas: Int, zone: Zone, tolerance: Double = 0.12, marge: Int = 0) -> [Courbe] {
         var parNiveau: [Int: [(Int, Int)]] = [:]
         let p = Float(pas)
         alt.withUnsafeBufferPointer { alt in
-            for y in 0..<(haut - 1) { for x in 0..<(larg - 1) {
+            for y in marge..<(haut - 1 - marge) { for x in marge..<(larg - 1 - marge) {
                 let k = y * larg + x
                 let a = alt[k], b = alt[k + 1], c = alt[k + larg + 1], d = alt[k + larg]
                 let mn = min(min(a, b), min(c, d)), mx = max(max(a, b), max(c, d))
-                guard mx > 0, mx - mn < 5000 else { continue } // écarte la mer et les trous
+                guard (a + b + c + d).isFinite, mx > 0, mx - mn < 5000 else { continue } // écarte la mer et les trous
                 var n = max(1, Int((mn / p).rounded(.down)))
                 while Float(n) * p <= mx {
                     defer { n += 1 }
@@ -169,7 +215,8 @@ struct Relief {
             // Lignes ouvertes d'abord (bord de carte), boucles ensuite.
             for d in voisins.filter({ $0.value.1 < 0 }).keys.sorted() + segs.map(\.0) {
                 let ligne = suivre(d)
-                if ligne.count < 6 { continue }
+                // Une petite boucle est du bruit ; un petit bout ouvert se prolonge dans le bloc voisin.
+                if ligne.count < (ligne.first == ligne.last ? 6 : 2) { continue }
                 let pts = simplifier(ligne.map { point($0, s) }, tolerance).map { q -> (lon: Double, lat: Double) in
                     let g = position(q.0, q.1)
                     return (min(max(g.lon, zone.ouest), zone.est), min(max(g.lat, zone.sud), zone.nord))

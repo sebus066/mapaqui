@@ -16,7 +16,7 @@ struct TopoMontreApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Créer la carte") { modele.creer() }
                     .keyboardShortcut("n").disabled(!modele.peutCreer)
-                Button("Envoyer à la montre") { modele.envoyer() }
+                Button("Envoyer \(modele.appareil.a)") { modele.envoyer() }
                     .keyboardShortcut("e").disabled(!modele.peutEnvoyer)
             }
         }

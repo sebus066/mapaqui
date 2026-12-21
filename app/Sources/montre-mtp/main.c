@@ -1,9 +1,11 @@
 // Liaison USB (MTP) avec la montre. Sortie : une ligne par information, champs séparés par des tabulations.
 //   montre-mtp info
 //   montre-mtp envoyer <fichier> <nom sur la montre>
-//   montre-mtp supprimer <nom sur la montre>
+//   montre-mtp supprimer <nom sur la montre> <taille attendue>
+//   montre-mtp recuperer <nom sur la montre> <fichier à créer>
 //   montre-mtp envoyer-polar <fichier>      (carte officielle téléchargée depuis Polar Flow)
-// Par sécurité, seuls les fichiers « TM_*.img » peuvent être supprimés.
+// Par sécurité, seules les cartes « .img » ajoutées peuvent être touchées, jamais les fonds livrés par Garmin.
+#include <ctype.h>
 #include <libmtp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +13,6 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#define PREFIXE "TM_"
 #define GARMIN 0x091e
 #define POLAR 0x0da4
 
@@ -26,8 +27,16 @@ static int est_img(const char *n) {
     return l > 4 && strcasecmp(n + l - 4, ".img") == 0;
 }
 
-static int est_a_nous(const char *n) {
-    return est_img(n) && strncmp(n, PREFIXE, strlen(PREFIXE)) == 0 && !strchr(n, '/');
+// Fonds livrés par Garmin : gmap*.img et D1234567A.img (même règle que CarteMontre.deGarmin).
+static int est_garmin(const char *n) {
+    if (!strncasecmp(n, "gmap", 4)) return 1;
+    if (strlen(n) != 13 || tolower((unsigned char)n[0]) != 'd' || !isalpha((unsigned char)n[8])) return 0;
+    for (int i = 1; i < 8; i++) if (!isdigit((unsigned char)n[i])) return 0;
+    return 1;
+}
+
+static int est_ajoutee(const char *n) {
+    return est_img(n) && n[0] != '.' && !est_garmin(n) && !strpbrk(n, "/\\\t\n");
 }
 
 static int progression(uint64_t fait, uint64_t total, void const *d) {
@@ -42,14 +51,15 @@ static void liberer(LIBMTP_file_t *f) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) return echec("usage", "info | envoyer | supprimer");
+    if (argc < 2) return echec("usage", "info | envoyer | supprimer | recuperer");
     const char *cmd = argv[1];
     int envoyer = !strcmp(cmd, "envoyer") && argc == 4;
-    int supprimer = !strcmp(cmd, "supprimer") && argc == 3;
+    int supprimer = !strcmp(cmd, "supprimer") && argc == 4;
+    int recuperer = !strcmp(cmd, "recuperer") && argc == 4;
     int vers_polar = !strcmp(cmd, "envoyer-polar") && argc == 3;
-    if (!envoyer && !supprimer && !vers_polar && strcmp(cmd, "info")) return echec("usage", cmd);
-    const char *nom = envoyer ? argv[3] : supprimer ? argv[2] : NULL;
-    if (nom && !est_a_nous(nom)) return echec("nom", nom);
+    if (!envoyer && !supprimer && !recuperer && !vers_polar && strcmp(cmd, "info")) return echec("usage", cmd);
+    const char *nom = envoyer ? argv[3] : supprimer || recuperer ? argv[2] : NULL;
+    if (nom && !est_ajoutee(nom)) return echec("nom", nom);
     if (vers_polar) { const char *b = strrchr(argv[2], '/'); nom = b ? b + 1 : argv[2]; }
 
     LIBMTP_Init();
@@ -63,7 +73,7 @@ int main(int argc, char **argv) {
     }
     if (choix < 0) return echec("absente", NULL);
     int polar = bruts[choix].device_entry.vendor_id == POLAR;
-    if ((polar && (envoyer || supprimer)) || (!polar && vers_polar)) return echec("modele", NULL);
+    if ((polar && (envoyer || supprimer || recuperer)) || (!polar && vers_polar)) return echec("modele", NULL);
     LIBMTP_mtpdevice_t *m = LIBMTP_Open_Raw_Device_Uncached(&bruts[choix]);
     if (!m) return echec("occupee", NULL);
 
@@ -98,13 +108,21 @@ int main(int argc, char **argv) {
         if (f->filename && !strcasecmp(f->filename, nom)) existant = f;
 
     if (supprimer) {
-        if (!existant) rc = echec("introuvable", nom);
+        // La taille confirme qu'il s'agit bien du fichier montré à l'utilisateur.
+        if (!existant || existant->filesize != strtoull(argv[3], NULL, 10)) rc = echec("introuvable", nom);
         else if (LIBMTP_Delete_Object(m, existant->item_id) != 0) rc = echec("suppression", nom);
         else printf("FIN\n");
         goto fin;
     }
 
     struct stat st;
+    if (recuperer) {
+        if (!existant) rc = echec("introuvable", nom);
+        else if (LIBMTP_Get_File_To_File(m, existant->item_id, argv[3], progression, NULL) != 0) rc = echec("lecture", nom);
+        else if (stat(argv[3], &st) != 0 || (uint64_t)st.st_size != existant->filesize) rc = echec("lecture", nom);
+        else printf("FIN\n");
+        goto fin;
+    }
     if (stat(argv[2], &st) != 0 || st.st_size == 0) { rc = echec("fichier", argv[2]); goto fin; }
     if (existant) { rc = echec("existe", nom); goto fin; }
     if ((uint64_t)st.st_size + 50000000ULL > m->storage->FreeSpaceInBytes) { rc = echec("place", NULL); goto fin; }

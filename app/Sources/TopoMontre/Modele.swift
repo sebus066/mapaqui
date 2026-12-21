@@ -11,10 +11,11 @@ final class Modele: ObservableObject {
         case envoi(CarteFaite, Double)
         case envoyee(CarteFaite)
         case erreur(String)
-        case envoiPolar(String, Double)
+        /// Autre échange avec la montre : intitulé, avancement.
+        case transfert(String, Double)
     }
     enum Liaison: Equatable { case recherche, absente, presente(EtatMontre), souci(String) }
-    enum Etendue: String, CaseIterable, Identifiable { case zone = "Zone libre", region = "Région", france = "France"; var id: String { rawValue } }
+    enum Etendue: String, CaseIterable, Identifiable { case zone = "Zone libre", region = "Pays ou région"; var id: String { rawValue } }
     enum Fond: String, CaseIterable, Identifiable { case plan = "Plan", satellite = "Satellite"; var id: String { rawValue } }
 
     @Published var nom = "Fenouillèdes" { didSet { if nom != oldValue { invalider() } } }
@@ -23,14 +24,18 @@ final class Modele: ObservableObject {
     @Published var options = Options() { didSet { if options != oldValue { invalider() } } }
     @Published var fond = Fond.plan
     @Published var etendue = Etendue.zone { didSet { if etendue != oldValue { changerEtendue() } } }
-    @Published var regionChoisie = "languedoc-roussillon" { didSet { if regionChoisie != oldValue { changerEtendue() } } }
+    @Published var regionChoisie = "france" { didSet { if regionChoisie != oldValue { changerEtendue() } } }
     @Published private(set) var etatRegion: EtatRegion?
+    @Published private(set) var pretes: Set<String> = []
     let regions: [Region]
+    private let parId: [String: Region]
     @Published private(set) var phase = Phase.reglage
     @Published private(set) var liaison = Liaison.recherche
     @Published var recherche = ""
     @Published private(set) var resultats: [MKMapItem] = []
     @Published var alerte: String?
+    /// Fenêtre des cartes de la montre ouverte : elle affiche elle-même les alertes.
+    @Published var gestion = false
 
     /// Fourni par la carte : cadrage demandé et zone actuellement visible.
     var cadrer: ((Zone) -> Void)?
@@ -43,7 +48,7 @@ final class Modele: ObservableObject {
     private let grande: GrandeCarte
     private var chrono: (cle: String, debut: Date, p0: Double)?
     @Published private(set) var restant: String?
-    private var avantFrance: Int?
+    private var avantVaste: Int?
     private let montre: Montre
     let dossier: URL
 
@@ -55,7 +60,10 @@ final class Modele: ObservableObject {
         fabrique = Fabrique(ressources: res, travail: dossier)
         grande = GrandeCarte(ressources: res, travail: dossier)
         regions = Region.toutes(res)
-        montre = Montre(outil: (Bundle.main.executableURL ?? res).deletingLastPathComponent().appendingPathComponent("montre-mtp"))
+        parId = Dictionary(uniqueKeysWithValues: regions.map { ($0.id, $0) })
+        pretes = grande.pretes(regions)
+        montre = Montre(outil: (Bundle.main.executableURL ?? res).deletingLastPathComponent().appendingPathComponent("montre-mtp"),
+                        volumes: URL(fileURLWithPath: env["TOPO_VOLUMES"] ?? "/Volumes")) // TOPO_VOLUMES : fausse montre pour les essais
         veille = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.actualiserMontre()
@@ -67,19 +75,18 @@ final class Modele: ObservableObject {
     }
 
     var etatMontre: EtatMontre? { if case .presente(let e) = liaison { e } else { nil } }
-    var occupe: Bool { switch phase { case .creation, .envoi, .envoiPolar: true; default: false } }
+    var appareil: Appareil { etatMontre?.appareil ?? .montre }
+    var occupe: Bool { switch phase { case .creation, .envoi, .transfert: true; default: false } }
     /// Région ou France entière ; `nil` pour une zone libre.
     var region: Region? {
-        switch etendue {
-        case .zone: nil
-        case .region: regions.first { $0.id == regionChoisie }
-        case .france: regions.first(where: \.estFrance)
-        }
+        etendue == .zone ? nil : parId[regionChoisie]
     }
+    /// « États-Unis, Amérique du Nord »
+    func situation(_ r: Region) -> String { r.parent.flatMap { parId[$0]?.nom } ?? r.continent ?? "" }
     var etapes: [Etape] { region == nil ? [.donnees, .relief, .fabrication] : Etape.allCases }
     var tropGrande: Bool { region == nil && zone.surfaceKm2 > Zone.surfaceMax }
     var nomValide: Bool { !nom.trimmingCharacters(in: .whitespaces).isEmpty }
-    var peutCreer: Bool { !occupe && !tropGrande && nomValide }
+    var peutCreer: Bool { !occupe && !tropGrande && nomValide && !(region != nil && etatRegion?.tropGrande == true) }
     var carte: CarteFaite? { switch phase { case .prete(let c), .envoyee(let c), .envoi(let c, _): c; default: nil } }
     var peutEnvoyer: Bool { if case .prete = phase { etatMontre?.marque == .garmin && !dejaPresente } else { false } }
     var dejaPresente: Bool { carte.map { c in etatMontre?.cartes.contains { $0.fichier == c.nomMontre } ?? false } ?? false }
@@ -91,12 +98,12 @@ final class Modele: ObservableObject {
     private func changerEtendue() {
         invalider()
         etatRegion = nil
-        // 20 m par défaut pour la France (taille du fichier) ; on rend ensuite le réglage d'avant.
-        if etendue == .france {
-            if avantFrance == nil { avantFrance = options.equidistance; options.equidistance = max(20, options.equidistance) }
-        } else if let e = avantFrance { options.equidistance = e; avantFrance = nil }
+        // 20 m par défaut pour un grand pays (taille du fichier) ; on rend ensuite le réglage d'avant.
+        if region?.vaste == true {
+            if avantVaste == nil { avantVaste = options.equidistance; options.equidistance = max(20, options.equidistance) }
+        } else if let e = avantVaste { options.equidistance = e; avantVaste = nil }
         guard let r = region else { cadrer?(zone); return }
-        nom = r.estFrance ? "France" : r.nom
+        nom = r.nom
         cadrer?(r.emprise)
         actualiserRegion()
     }
@@ -104,6 +111,7 @@ final class Modele: ObservableObject {
     func actualiserRegion() {
         guard let r = region else { return }
         let g = grande
+        pretes = g.pretes(regions)
         Task { let e = await g.etat(r); if region == r { etatRegion = e } }
     }
 
@@ -177,29 +185,54 @@ final class Modele: ObservableObject {
 
     /// Polar n'accepte que ses propres fichiers : on copie une carte téléchargée depuis Polar Flow.
     func envoyerPolar(_ f: URL) {
-        guard !occupe, etatMontre?.marque == .polar else { return }
-        let avant = phase, n = f.lastPathComponent, m = montre
-        phase = .envoiPolar(n, 0); chrono = nil; restant = nil
+        guard etatMontre?.marque == .polar else { return }
+        let m = montre
+        transferer("Envoi de \(f.lastPathComponent)") { try await m.envoyerPolar(f, avancement: $0) }
+    }
+
+    // MARK: Cartes de la montre
+
+    /// Un échange avec la montre à la fois ; on revient ensuite à l'état précédent.
+    private func transferer(_ titre: String, _ action: @escaping @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void) {
+        guard !occupe else { return }
+        let avant = phase
+        phase = .transfert(titre, 0); chrono = nil; restant = nil
+        let eveil = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: titre)
         travail = Task {
+            defer { ProcessInfo.processInfo.endActivity(eveil) }
             await attendreLiaison()
             do {
-                try await m.envoyerPolar(f) { p in
-                    Task { @MainActor [weak self] in if case .envoiPolar = self?.phase { self?.phase = .envoiPolar(n, p); self?.estimer("polar", p) } }
+                try await action { p in
+                    Task { @MainActor [weak self] in if case .transfert(titre, _) = self?.phase { self?.phase = .transfert(titre, p); self?.estimer(titre, p) } }
                 }
-            } catch { alerte = error.localizedDescription }
+            } catch is CancellationError {} catch { alerte = error.localizedDescription }
             phase = avant
             await actualiserMontre()
         }
     }
 
-    func supprimer(_ c: CarteMontre) {
-        guard c.creeeIci, !occupe else { return }
-        let m = montre
-        Task {
-            await attendreLiaison()
-            do { try await m.supprimer(c.fichier) } catch { alerte = error.localizedDescription }
-            await actualiserMontre()
+    func supprimer(_ l: [CarteMontre]) {
+        let m = montre, cartes = l.filter(\.modifiable)
+        guard !cartes.isEmpty else { return }
+        transferer(cartes.count == 1 ? "Suppression de « \(cartes[0].titre) »" : "Suppression de \(cartes.count) cartes") { av in
+            for (i, c) in cartes.enumerated() { try await m.supprimer(c); av(Double(i + 1) / Double(cartes.count)) }
         }
+    }
+
+    func sauvegarder(_ c: CarteMontre, vers u: URL) {
+        let m = montre
+        transferer("Copie de « \(c.titre) » sur le Mac") { try await m.recuperer(c, vers: u, avancement: $0) }
+    }
+
+    /// Ajoute un fichier de carte déjà présent sur le Mac.
+    func ajouter(_ f: URL) {
+        let m = montre, o = Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        guard etatMontre?.marque == .garmin else { return }
+        // Une image de carte Garmin porte « DSKIMG » à l'octet 16 : évite d'envoyer une image disque au hasard.
+        let tete = (try? FileHandle(forReadingFrom: f))?.readData(ofLength: 22) ?? Data()
+        guard tete.count == 22, Data(tete.suffix(6)) == Data("DSKIMG".utf8), o < 4_290_000_000 else { alerte = "« \(f.lastPathComponent) » n'est pas une carte Garmin utilisable."; return }
+        let c = CarteFaite(fichier: f, nom: f.lastPathComponent, nomMontre: f.lastPathComponent, octets: o)
+        transferer("Envoi de \(f.lastPathComponent)") { try await m.envoyer(c, avancement: $0) }
     }
 
     // MARK: Montre
@@ -209,7 +242,7 @@ final class Modele: ObservableObject {
 
     func actualiserMontre() async {
         // Un seul accès USB à la fois.
-        switch phase { case .envoi, .envoiPolar: return; default: break }
+        switch phase { case .envoi, .transfert: return; default: break }
         guard !lecture else { return }
         lecture = true
         defer { lecture = false }

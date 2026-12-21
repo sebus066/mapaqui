@@ -14,15 +14,12 @@ struct Panneau: View {
                         Picker("Étendue", selection: $m.etendue) { ForEach(Modele.Etendue.allCases) { Text($0.rawValue).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
                         if m.etendue == .region {
-                            Picker("Région", selection: $m.regionChoisie) {
-                                ForEach(m.regions.filter { !$0.estFrance }) { Text($0.nom).tag($0.id) }
-                            }
-                            .labelsHidden()
+                            BoutonRegion()
                         }
                         InfoEtendue()
                     }
                     Section_("Nom de la carte") {
-                        TextField("Nom affiché sur la montre", text: $m.nom).textFieldStyle(.roundedBorder).controlSize(.large)
+                        TextField("Nom affiché sur l'appareil", text: $m.nom).textFieldStyle(.roundedBorder).controlSize(.large)
                     }
                     Section_("Style") {
                         ApercuMontre(theme: m.theme, options: m.options).frame(width: 176, height: 176).frame(maxWidth: .infinity).padding(.vertical, 2)
@@ -68,8 +65,10 @@ private struct InfoEtendue: View {
                         Button("Actualiser") { m.rafraichirDonnees() }.buttonStyle(.link)
                             .help("Efface ces données pour retélécharger la version du jour")
                     }
+                } else if e.tropGrande {
+                    Text("Trop grand pour tenir sur un appareil Garmin. Choisis une de ses régions.").foregroundStyle(.red)
                 } else if e.octetsATelecharger > 0 {
-                    Text("\(taille(e.octetsATelecharger)) à télécharger, plus le relief." + (m.region?.estFrance == true ? " Compte plusieurs heures la première fois ; tu peux continuer à utiliser le Mac." : ""))
+                    Text("\(taille(e.octetsATelecharger)) à télécharger, plus le relief." + (e.octetsATelecharger > 1_500_000_000 ? " Compte plusieurs heures la première fois ; tu peux continuer à utiliser le Mac." : ""))
                 } else { Text("Taille inconnue : le serveur ne répond pas.") }
             } else { Text("Vérification des données…") }
         }
@@ -122,7 +121,6 @@ private struct ChoixTheme: View {
 
 private struct BlocMontre: View {
     @EnvironmentObject var m: Modele
-    @State private var liste = false
 
     var body: some View {
         HStack(spacing: 11) {
@@ -133,71 +131,31 @@ private struct BlocMontre: View {
             }
             Spacer(minLength: 0)
             if m.etatMontre != nil {
-                Button("Cartes") { liste = true }.controlSize(.small)
-                    .popover(isPresented: $liste, arrowEdge: .trailing) { ListeCartes() }
+                Button("Gérer") { m.gestion = true }.controlSize(.small).help("Voir, sauvegarder et supprimer les cartes \(m.appareil.de)")
             }
         }
         .accessibilityElement(children: .contain)
+        .sheet(isPresented: $m.gestion) { GestionCartes().environmentObject(m) }
     }
 
     private var icone: String {
-        switch m.liaison { case .presente: "applewatch"; case .souci: "exclamationmark.triangle.fill"; default: "applewatch.slash" }
+        switch m.liaison { case .presente(let e): e.appareil == .edge ? "bicycle" : e.appareil == .gps ? "location.circle" : "applewatch"; case .souci: "exclamationmark.triangle.fill"; default: "cable.connector.slash" }
     }
     private var teinte: Color { switch m.liaison { case .presente: .green; case .souci: .orange; default: .secondary } }
     private var titre: String {
         switch m.liaison {
-        case .recherche: "Recherche de la montre…"
-        case .absente: "Montre non branchée"
+        case .recherche: "Recherche d'un appareil…"
+        case .absente: "Aucun appareil branché"
         case .presente(let e): e.modele
-        case .souci: "Montre indisponible"
+        case .souci: "Appareil indisponible"
         }
     }
     private var detail: String {
         switch m.liaison {
         case .recherche: "Un instant"
-        case .absente: "Branche-la avec son câble USB"
+        case .absente: "Branche ta montre ou ton GPS vélo en USB"
         case .presente(let e): e.afficheDesCartes ? "Connectée, \(taille(e.libre)) libres" : "Aucun fond Garmin trouvé : ce modèle n'affiche peut-être pas les cartes"
         case .souci(let s): s
-        }
-    }
-}
-
-private struct ListeCartes: View {
-    @EnvironmentObject var m: Modele
-    @State private var aSupprimer: CarteMontre?
-
-    var body: some View {
-        let cartes = m.etatMontre?.cartes ?? [], ici = cartes.filter(\.creeeIci)
-        let autres = cartes.filter { !$0.creeeIci && !$0.deGarmin }, garmin = cartes.filter(\.deGarmin)
-        VStack(alignment: .leading, spacing: 14) {
-            if m.etatMontre?.marque != .polar { groupe("Créées avec Topo Montre", ici, vide: "Aucune pour l'instant") }
-            if !autres.isEmpty { groupe(m.etatMontre?.marque == .polar ? "Fichiers sur la montre" : "Autres cartes ajoutées", autres, vide: "") }
-            if !garmin.isEmpty {
-                Text("\(garmin.count) fonds Garmin d'origine, \(taille(garmin.map(\.octets).reduce(0, +)))").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(16).frame(width: 330)
-        .confirmationDialog("Supprimer « \(aSupprimer?.titre ?? "") » de la montre ?", isPresented: .init(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } })) {
-            Button("Supprimer de la montre", role: .destructive) { if let c = aSupprimer { m.supprimer(c) } }
-            Button("Annuler", role: .cancel) {}
-        } message: { Text("Tu pourras la recréer à tout moment.") }
-    }
-
-    private func groupe(_ t: String, _ c: [CarteMontre], vide: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(t).font(.headline)
-            if c.isEmpty { Text(vide).foregroundStyle(.secondary) }
-            ForEach(c) { x in
-                HStack {
-                    Text(x.titre).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Text(taille(x.octets)).foregroundStyle(.secondary).monospacedDigit()
-                    if x.creeeIci {
-                        Button { aSupprimer = x } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless).disabled(m.occupe).accessibilityLabel("Supprimer \(x.titre)")
-                    }
-                }
-            }
         }
     }
 }
@@ -214,19 +172,19 @@ private struct BlocAction: View {
             case .creation(let e, let p):
                 avancement(e.titre, "Étape \((m.etapes.firstIndex(of: e) ?? 0) + 1) sur \(m.etapes.count)" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
                 Button("Annuler") { m.annuler() }.frame(maxWidth: .infinity)
-            case .envoiPolar(let n, let p):
-                avancement("Envoi de \(n)", m.restant ?? "Ne débranche pas le câble", p)
+            case .transfert(let t, let p):
+                avancement(t, m.restant ?? "Ne débranche pas le câble", p)
             case .prete(let c):
                 note("checkmark.circle.fill", .green, "Carte prête, \(taille(c.octets))", m.dejaPresente
-                     ? "Une carte du même nom est déjà sur la montre. Change le nom, ou supprime l'ancienne dans « Cartes »."
-                     : m.etatMontre == nil ? "Branche la montre pour l'envoyer." : m.etatMontre?.marque == .polar ? "Cette carte est au format Garmin, une Polar ne peut pas la lire." : nil)
-                bouton("Envoyer à la montre", "arrow.down.to.line", actif: m.peutEnvoyer) { m.envoyer() }
+                     ? "Une carte du même nom est déjà sur \(m.appareil.nom). Change le nom, ou supprime l'ancienne avec « Gérer »."
+                     : m.etatMontre == nil ? "Branche ta montre ou ton GPS vélo pour l'envoyer." : m.etatMontre?.marque == .polar ? "Cette carte est au format Garmin, une Polar ne peut pas la lire." : nil)
+                bouton("Envoyer \(m.appareil.a)", "arrow.down.to.line", actif: m.peutEnvoyer) { m.envoyer() }
                 Button("Afficher le fichier dans le Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.fichier]) }
                     .buttonStyle(.link).frame(maxWidth: .infinity)
             case .envoi(_, let p):
-                avancement("Envoi à la montre", "Ne débranche pas le câble" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
+                avancement("Envoi \(m.appareil.a)", "Ne débranche pas le câble" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
             case .envoyee:
-                note("checkmark.circle.fill", .green, "Carte copiée sur la montre", "Débranche-la, puis active la carte dans ses réglages de carte."
+                note("checkmark.circle.fill", .green, "Carte copiée sur \(m.appareil.nom)", "Débranche l'appareil, puis active la carte dans ses réglages de carte."
                      + (m.autresCartes.isEmpty ? "" : " Désactive \(m.autresCartes.map(\.titre).prefix(1).joined()) au même endroit si elle la recouvre."))
                 bouton("Créer une autre carte", "plus", actif: true) { m.recommencer() }
             case .erreur(let s):

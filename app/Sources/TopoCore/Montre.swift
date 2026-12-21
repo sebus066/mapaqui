@@ -4,7 +4,7 @@ public struct CarteMontre: Identifiable, Equatable, Sendable {
     public let fichier: String
     public let octets: Int64
     public var id: String { fichier }
-    /// Seules les cartes créées ici peuvent être supprimées.
+    public init(fichier: String, octets: Int64) { self.fichier = fichier; self.octets = octets }
     public var creeeIci: Bool { fichier.hasPrefix("TM_") }
     public var titre: String {
         let n = String(fichier.dropLast(4))
@@ -17,13 +17,35 @@ public struct CarteMontre: Identifiable, Equatable, Sendable {
     }
 }
 
+extension CarteMontre {
+    /// Carte ajoutée après coup : elle peut être sauvegardée et supprimée. Les fonds de Garmin, jamais.
+    public var modifiable: Bool {
+        fichier.lowercased().hasSuffix(".img") && !fichier.hasPrefix(".") && !deGarmin && !fichier.contains { "/\\\t\n".contains($0) }
+    }
+}
+
 public enum Marque: String, Sendable { case garmin, polar }
+
+/// Famille d'appareil, pour parler de « l'Edge » ou de « la montre ».
+public enum Appareil: Sendable {
+    case montre, edge, gps
+    init(_ modele: String) {
+        let m = modele.lowercased()
+        self = m.contains("edge") ? .edge
+            : ["gpsmap", "etrex", "oregon", "montana", "dakota", "colorado", "inreach", "alpha", "astro", "rino", "monterra"].contains(where: m.contains) ? .gps : .montre
+    }
+    public var nom: String { switch self { case .montre: "la montre"; case .edge: "l'Edge"; case .gps: "le GPS" } }
+    /// « à la montre », « de la montre »
+    public var a: String { switch self { case .montre: "à la montre"; case .edge: "à l'Edge"; case .gps: "au GPS" } }
+    public var de: String { switch self { case .montre: "de la montre"; case .edge: "de l'Edge"; case .gps: "du GPS" } }
+}
 
 public struct EtatMontre: Equatable, Sendable {
     public let marque: Marque
     public let modele: String
     public let capacite, libre: Int64
     public let cartes: [CarteMontre]
+    public var appareil: Appareil { Appareil(modele) }
     /// Dossier « Garmin » des appareils qui se montent comme une clé USB ; `nil` en MTP.
     public var dossier: URL?
     /// Garmin livre un fond « gmap… » sur tous ses modèles à cartes.
@@ -60,13 +82,43 @@ public struct Montre: Sendable {
         try await commande(["envoyer-polar", f.path], ligne: progres(avancement))
     }
 
-    public func supprimer(_ fichier: String) async throws {
+    public func supprimer(_ c: CarteMontre) async throws {
+        guard c.modifiable else { throw Souci(texte("nom")) }
         if let d = etatVolume()?.dossier {
-            guard CarteMontre(fichier: fichier, octets: 0).creeeIci, !fichier.contains("/") else { throw Souci(texte("suppression")) }
-            return try FileManager.default.removeItem(at: d.appendingPathComponent(fichier))
+            let u = d.appendingPathComponent(c.fichier)
+            guard octets(u) == c.octets else { throw Souci(texte("introuvable")) }
+            do { return try FileManager.default.removeItem(at: u) } catch { throw Souci(texte("suppression")) }
         }
-        try await commande(["supprimer", fichier])
+        try await commande(["supprimer", c.fichier, String(c.octets)])
     }
+
+    /// Copie une carte de la montre vers le Mac. Le fichier n'apparaît que s'il est complet.
+    public func recuperer(_ c: CarteMontre, vers final: URL, avancement: @escaping @Sendable (Double) -> Void) async throws {
+        guard c.modifiable else { throw Souci(texte("nom")) }
+        let fm = FileManager.default, partiel = final.appendingPathExtension("partiel")
+        let libre = (try? final.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? .max
+        guard libre > c.octets + 500_000_000 else { throw Souci("Il n'y a pas assez de place sur le Mac pour cette carte.") }
+        try? fm.removeItem(at: partiel)
+        defer { try? fm.removeItem(at: partiel) }
+        if let d = etatVolume()?.dossier {
+            let e = try FileHandle(forReadingFrom: d.appendingPathComponent(c.fichier))
+            fm.createFile(atPath: partiel.path, contents: nil)
+            let s = try FileHandle(forWritingTo: partiel)
+            var fait: Int64 = 0
+            while let bloc = try e.read(upToCount: 4 << 20), !bloc.isEmpty {
+                try Task.checkCancellation()
+                try s.write(contentsOf: bloc)
+                fait += Int64(bloc.count); avancement(Double(fait) / Double(max(1, c.octets)))
+            }
+            try s.close(); try e.close()
+        } else {
+            try await commande(["recuperer", c.fichier, partiel.path], ligne: progres(avancement))
+        }
+        guard octets(partiel) == c.octets else { throw Souci(texte("lecture")) }
+        if fm.fileExists(atPath: final.path) { _ = try fm.replaceItemAt(final, withItemAt: partiel) } else { try fm.moveItem(at: partiel, to: final) }
+    }
+
+    private func octets(_ u: URL) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size]) as? Int64) ?? -1 }
 
     // MARK: Appareils montés comme une clé USB (Edge, GPSMAP, eTrex, montres plus anciennes)
 
@@ -87,6 +139,7 @@ public struct Montre: Sendable {
 
     private func copier(_ c: CarteFaite, dans d: URL, libre: Int64, _ av: @escaping @Sendable (Double) -> Void) async throws {
         let fin = d.appendingPathComponent(c.nomMontre)
+        guard CarteMontre(fichier: c.nomMontre, octets: c.octets).modifiable else { throw Souci(texte("nom")) }
         guard !FileManager.default.fileExists(atPath: fin.path) else { throw Souci(texte("existe")) }
         guard c.octets + 50_000_000 < libre else { throw Souci(texte("place")) }
         do {
@@ -124,15 +177,17 @@ public struct Montre: Sendable {
 
     private func texte(_ code: String) -> String {
         switch code {
-        case "absente": "La montre n'est pas branchée."
-        case "occupee": "La montre est branchée mais ne répond pas. Ferme Garmin Express ou Polar FlowSync, puis débranche et rebranche la montre."
-        case "modele": "Cette carte n'est pas faite pour la montre branchée."
-        case "existe": "Une carte porte déjà ce nom sur la montre."
-        case "place": "Il n'y a pas assez de place sur la montre."
-        case "verification": "La copie semble incomplète. Supprime la carte de la montre, puis renvoie-la."
-        case "introuvable": "Cette carte n'est plus sur la montre."
-        case "suppression": "La montre a refusé la suppression."
-        default: "La liaison avec la montre a été interrompue. Rebranche-la, puis réessaie."
+        case "absente": "L'appareil n'est pas branché."
+        case "occupee": "L'appareil est branché mais ne répond pas. Ferme Garmin Express ou Polar FlowSync, puis débranche-le et rebranche-le."
+        case "modele": "Cette carte n'est pas faite pour l'appareil branché."
+        case "existe": "Une carte porte déjà ce nom sur l'appareil."
+        case "place": "Il n'y a pas assez de place sur l'appareil."
+        case "verification": "La copie semble incomplète. Supprime la carte de l'appareil, puis renvoie-la."
+        case "introuvable": "Cette carte n'est plus sur l'appareil."
+        case "nom": "Ce fichier est protégé : c'est un fond livré par Garmin, ou ce n'est pas une carte."
+        case "lecture": "La copie vers le Mac a échoué. Rebranche l'appareil, puis réessaie."
+        case "suppression": "L'appareil a refusé la suppression."
+        default: "La liaison avec l'appareil a été interrompue. Rebranche-le, puis réessaie."
         }
     }
 }
