@@ -5,9 +5,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   windows:
@@ -88,3 +85,32 @@ jobs:
             essai/Données d'été/*.img
             essai/Données d'été/atelier-*/**
             essai/Données d'été/donnees/andorra/**
+
+  # La vraie liaison MTP de Windows, avec une fausse montre USB
+  mtp:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - run: cargo build --release -p topo-coeur --features essai-wpd
+      - name: Brancher la fausse montre
+        run: ./essais/brancher.ps1 ${{ github.workspace }}\journal.txt
+      - name: Protections et transferts par MTP
+        run: |
+          $c = "$env:TEMP\carte.img"
+          $o = [byte[]]::new(9437184); [Random]::new(7).NextBytes($o); [IO.File]::WriteAllBytes($c, $o)
+          ./target/release/topo-cli.exe appareil
+          ./target/release/topo-cli.exe wpd $c
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-mtp
+          path: journal.txt
