@@ -1,0 +1,31 @@
+#!/bin/zsh
+# Construit « Topo Montre.app » dans app/dist, avec tout ce qu'il faut à l'intérieur.
+set -e
+cd "${0:A:h}"
+swift build -c release 2>&1 | { grep -vE '^\[|built for newer' || true }
+A="dist/Topo Montre.app/Contents"
+rm -rf "dist/Topo Montre.app"; mkdir -p $A/MacOS $A/Resources
+cp .build/release/TopoMontre .build/release/montre-mtp $A/MacOS/
+cp -R Ressources/ $A/Resources/
+if [[ ! -f .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
+cp .build/icone.icns $A/Resources/icone.icns
+cat > $A/Info.plist <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>fr.local.topomontre</string>
+<key>CFBundleName</key><string>Topo Montre</string>
+<key>CFBundleExecutable</key><string>TopoMontre</string>
+<key>CFBundleIconFile</key><string>icone</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleDevelopmentRegion</key><string>fr</string>
+<key>CFBundleLocalizations</key><array><string>fr</string></array>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSHumanReadableCopyright</key><string>Données © les contributeurs d'OpenStreetMap (ODbL). Relief : Terrain Tiles. Fabrication : mkgmap (GPL).</string>
+</dict></plist>
+P
+codesign --force --deep -s - "dist/Topo Montre.app" 2>&1 | grep -v replacing || true
+du -sh "dist/Topo Montre.app"

@@ -1,0 +1,8 @@
+.DS_Store
+/outils/
+/app/.build/
+/app/dist/
+/app/Ressources/
+*.osm
+*.pbf
+*.img

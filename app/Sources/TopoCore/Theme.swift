@@ -1,0 +1,203 @@
+import Foundation
+
+/// Couleurs d'une carte. Le même thème sert à l'aperçu dans l'application et au fichier envoyé à la montre.
+public struct Theme: Identifiable, Equatable, Sendable {
+    public let id, nom, resume: String
+    public let sombre: Bool
+    public let fond, foret, broussaille, prairie, culture, bati, batiment, eau, coursEau: String
+    public let courbe, courbeMaitresse, sentier, piste, cyclable: String
+    public let grandeRoute, route, petiteRoute, bordRoute, texte, repere: String
+    /// Épaisseurs en pixels sur l'écran de la montre.
+    public let epaisSentier, epaisRoute: Int
+
+    public static let rando = Theme(
+        id: "rando", nom: "Rando", resume: "Relief lisible, sentiers bien rouges", sombre: false,
+        fond: "#FBF8EF", foret: "#C5DFB0", broussaille: "#DCE6BE", prairie: "#EAF1D3", culture: "#F3EBCF",
+        bati: "#E9E0D6", batiment: "#A8998A", eau: "#8CC8EA", coursEau: "#2F8CC8",
+        courbe: "#D9B48A", courbeMaitresse: "#B07A3E", sentier: "#D3221F", piste: "#8A5A2B", cyclable: "#7A3CC2",
+        grandeRoute: "#F08A3C", route: "#FFD467", petiteRoute: "#FFFFFF", bordRoute: "#7D7468", texte: "#2B2621", repere: "#1F6FB2",
+        epaisSentier: 3, epaisRoute: 6)
+    public static let trail = Theme(
+        id: "trail", nom: "Trail", resume: "Contraste fort, lisible en courant", sombre: false,
+        fond: "#FFFFFF", foret: "#D3EBC2", broussaille: "#E9F2DA", prairie: "#F5F9EC", culture: "#FFFFFF",
+        bati: "#ECECEC", batiment: "#9A9A9A", eau: "#7CC4F5", coursEau: "#0A7ACC",
+        courbe: "#E2C9AC", courbeMaitresse: "#BC8A55", sentier: "#E0004D", piste: "#5B3414", cyclable: "#6A1FD0",
+        grandeRoute: "#FF9A3D", route: "#FFE08A", petiteRoute: "#FFFFFF", bordRoute: "#555555", texte: "#000000", repere: "#0A5FB0",
+        epaisSentier: 4, epaisRoute: 6)
+    public static let velo = Theme(
+        id: "velo", nom: "Vélo", resume: "Routes et pistes cyclables en avant", sombre: false,
+        fond: "#F6F6F2", foret: "#D6E8CB", broussaille: "#E4EDDA", prairie: "#EEF4E6", culture: "#F4F1E4",
+        bati: "#E4E1E6", batiment: "#B3AEB8", eau: "#9BD0F0", coursEau: "#4A9FD4",
+        courbe: "#E6D8C6", courbeMaitresse: "#CDB28F", sentier: "#A9745B", piste: "#94632F", cyclable: "#0E8F5B",
+        grandeRoute: "#E5533D", route: "#FFB84A", petiteRoute: "#FFFFFF", bordRoute: "#6A6670", texte: "#222222", repere: "#7A2FB5",
+        epaisSentier: 2, epaisRoute: 8)
+    public static let nuit = Theme(
+        id: "nuit", nom: "Nuit", resume: "Fond noir, doux pour les yeux", sombre: true,
+        fond: "#000000", foret: "#0E2416", broussaille: "#141F12", prairie: "#10180E", culture: "#17150C",
+        bati: "#1E1E24", batiment: "#4A4A55", eau: "#0B3A5E", coursEau: "#2C8FD6",
+        courbe: "#4A3823", courbeMaitresse: "#8A6535", sentier: "#FF5A4F", piste: "#D99A52", cyclable: "#B98CFF",
+        grandeRoute: "#FF9B45", route: "#E8C55A", petiteRoute: "#C9CDD6", bordRoute: "#26262C", texte: "#F2F2F2", repere: "#5BB8FF",
+        epaisSentier: 3, epaisRoute: 6)
+
+    public static let tous = [rando, trail, velo, nuit]
+}
+
+/// Écrit le style mkgmap (règles) et le fichier TYP (dessin) correspondant au thème.
+struct StyleCarte {
+    let theme: Theme, options: Options
+
+    func ecrire(depuis modele: URL, dans dossier: URL, famille: Int) throws -> (style: URL, typ: URL) {
+        let fm = FileManager.default, style = dossier.appendingPathComponent("style")
+        try? fm.removeItem(at: style)
+        try fm.copyItem(at: modele, to: style)
+
+        try remplacer(style.appendingPathComponent("polygons")) { t in
+            var t = t
+            if !options.batiments { t = t.replacingOccurrences(of: "building=* & building!=no [0x13 resolution 24]", with: "") }
+            return t.replacingOccurrences(of: "<finalize>", with: "natural=bare_rock | natural=scree [0x52 resolution 20]\n<finalize>")
+        }
+        try remplacer(style.appendingPathComponent("lines")) { t in
+            // Les chemins visibles un cran plus tôt : utile sur un petit écran.
+            t.replacingOccurrences(of: "highway=path [0x16 road_class=0 road_speed=0 resolution 23]", with: "highway=path [0x16 road_class=0 road_speed=0 resolution 22]")
+        }
+        try points.write(to: style.appendingPathComponent("points"), atomically: true, encoding: .utf8)
+        let typ = dossier.appendingPathComponent("theme.txt")
+        try texteTYP(famille).write(to: typ, atomically: true, encoding: .utf8)
+        return (style, typ)
+    }
+
+    private func remplacer(_ u: URL, _ f: (String) -> String) throws {
+        try f(String(contentsOf: u, encoding: .utf8)).write(to: u, atomically: true, encoding: .utf8)
+    }
+
+    private var points: String {
+        var t = """
+        include 'inc/name';
+        place=city & name=* [0x0700 resolution 18]
+        place=town & name=* [0x0800 resolution 19]
+        place=village & name=* [0x0900 resolution 21]
+        (place=hamlet | place=suburb | place=isolated_dwelling) & name=* [0x0b00 resolution 23]
+
+        """
+        if options.reperes {
+            t += """
+            natural=peak | natural=volcano {name '${name|def:} ${ele|height:m=>ft|def:}'} [0x6616 resolution 22]
+            (mountain_pass=yes | natural=saddle) & name=* {name '${name} ${ele|height:m=>ft|def:}'} [0x6601 resolution 22]
+            amenity=drinking_water [0x5000 resolution 23 default_name 'Eau potable']
+            natural=spring [0x6511 resolution 23 default_name 'Source']
+            tourism=alpine_hut [0x2b02 resolution 22]
+            tourism=wilderness_hut | amenity=shelter [0x2b06 resolution 23 default_name 'Abri']
+            tourism=viewpoint [0x2c04 resolution 23 default_name 'Point de vue']
+            tourism=camp_site [0x2b03 resolution 23]
+            tourism=picnic_site [0x4a00 resolution 24 default_name 'Pique-nique']
+            historic=castle | historic=ruins [0x2c02 resolution 23]
+            amenity=toilets [0x2f0c resolution 24 default_name 'Toilettes']
+            amenity=parking & access!=private & access!=no [0x2f0b resolution 24 default_name 'Parking']
+
+            """
+        }
+        if options.commerces {
+            t += """
+            shop=supermarket | shop=convenience | shop=bakery [0x2e02 resolution 24]
+            amenity=pharmacy [0x2e05 resolution 24]
+            amenity=restaurant | amenity=cafe | amenity=bar | amenity=fast_food [0x2a00 resolution 24]
+            tourism=hotel | tourism=guest_house | tourism=hostel [0x2b01 resolution 24]
+            amenity=fuel [0x2f01 resolution 24]
+            shop=bicycle [0x2f13 resolution 24]
+
+            """
+        }
+        return t + "<finalize>\nname=* {name '${name}'}\n"
+    }
+
+    private func texteTYP(_ famille: Int) -> String {
+        let t = theme
+        var s = "; -*- coding: UTF-8 -*-\n[_id]\nFID=\(famille)\nProductCode=1\nCodePage=1252\n[end]\n"
+
+        // Type de surface -> couleur ; l'ordre donne la priorité d'affichage.
+        let plans: [(Int, String, [Int])] = [
+            (1, t.fond, [0x4b, 0x3d]),
+            (2, t.bati, [0x01, 0x02, 0x03, 0x10, 0x0c, 0x0f, 0x12, 0x07, 0x08, 0x09, 0x04, 0x11, 0x0e]),
+            (2, t.culture, [0x26, 0x4e]),
+            (2, t.prairie, [0x1c, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1d, 0x20, 0x22, 0x52, 0x53, 0x0b]),
+            (3, t.broussaille, [0x4f, 0x51]),
+            (4, t.foret, [0x50]),
+            (5, t.eau, [0x32, 0x3b, 0x3c, 0x3f, 0x41, 0x46, 0x47, 0x48, 0x4c, 0x4d]),
+            (6, t.bati, [0x05, 0x06, 0x0a, 0x21, 0x23, 0x24, 0x25]),
+            (7, t.batiment, [0x13]),
+        ]
+        s += "[_drawOrder]\n"
+        for (n, _, types) in plans { for x in types { s += "Type=0x\(hex(x)),\(n)\n" } }
+        s += "[end]\n"
+        for (_, c, types) in plans { for x in types {
+            s += "[_polygon]\nType=0x\(hex(x))\nExtendedLabels=Y\nFontStyle=\(x == 0x3c ? "SmallFont" : "NoLabel")\nCustomColor=No\nXpm=\"0 0 1 0\"\n\"1 c \(c)\"\n[end]\n"
+        } }
+
+        func pleine(_ x: Int, _ c: String, _ l: Int, bord: String? = nil, police: String = "SmallFont") {
+            s += "[_line]\nType=0x\(hex(x))\nUseOrientation=N\nLineWidth=\(l)\n"
+            if let b = bord { s += "BorderWidth=1\nXpm=\"0 0 2 0\"\n\"1 c \(c)\"\n\"2 c \(b)\"\n" }
+            else { s += "BorderWidth=0\nXpm=\"0 0 1 0\"\n\"1 c \(c)\"\n" }
+            s += etiquette(police)
+        }
+        func tirets(_ x: Int, _ c: String, _ l: Int, _ motif: String, police: String = "SmallFont") {
+            let ligne = String(repeating: motif, count: 32 / motif.count)
+            s += "[_line]\nType=0x\(hex(x))\nUseOrientation=N\nXpm=\"32 \(l) 2 1\"\n\"! c \(c)\"\n\"  c none\"\n"
+            s += String(repeating: "\"\(ligne)\"\n", count: l) + etiquette(police)
+        }
+        let r = t.epaisRoute, b = t.bordRoute, muet = "NoLabel"
+        for x in [0x01, 0x02] { pleine(x, t.grandeRoute, r + 2, bord: b) }
+        pleine(0x03, t.grandeRoute, r, bord: b)
+        for x in [0x10801, 0x10802] { pleine(x, t.grandeRoute, r, bord: b, police: muet) }
+        pleine(0x04, t.route, r, bord: b)
+        pleine(0x05, t.route, r - 1, bord: b)
+        for x in [0x10803, 0x10804, 0x08, 0x09, 0x0b, 0x0c] { pleine(x, t.route, r - 1, bord: b, police: muet) }
+        pleine(0x06, t.petiteRoute, r - 2, bord: b)
+        pleine(0x07, t.petiteRoute, max(2, r - 4), bord: b)
+        tirets(0x0a, t.piste, 3, "!!!!!!!!!!!!    ")
+        tirets(0x16, t.sentier, t.epaisSentier, "!!!!!   ")
+        tirets(0x11, t.cyclable, t.epaisSentier + 1, "!!!!!!!!!!!!!!  ")
+        tirets(0x14, t.batiment, 3, "!!!!    ", police: muet)
+        pleine(0x18, t.coursEau, 2)
+        pleine(0x1f, t.coursEau, 4)
+        tirets(0x26, t.coursEau, 2, "!!!!!!  ")
+        pleine(0x20, t.courbe, 1, police: muet)
+        pleine(0x21, t.courbe, 2)
+        pleine(0x22, t.courbeMaitresse, 2)
+        for x in [0x17, 0x28, 0x29] { pleine(x, t.batiment, 1, police: muet) }
+        for x in [0x1c, 0x1d, 0x1e] { tirets(x, t.batiment, 1, "!!!!!!  !!      ", police: muet) }
+
+        for x in [0x0700, 0x0800, 0x0900, 0x0b00] {
+            icone(&s, x, [" !!! ", "!!!!!", "!!!!!", "!!!!!", " !!! "], ["!": t.texte], police: x == 0x0b00 ? "SmallFont" : "NormalFont")
+        }
+        let triangle = ["     !     ", "    !!!    ", "    !!!    ", "   !!!!!   ", "   !!!!!   ", "  !!!!!!!  ", "  !!!!!!!  ", " !!!!!!!!! ", " !!!!!!!!! ", "!!!!!!!!!!!"]
+        icone(&s, 0x6616, triangle, ["!": t.courbeMaitresse])
+        let goutte = ["     !     ", "    !!!    ", "    !!!    ", "   !!!!!   ", "  !!!!!!!  ", " !!!!!!!!! ", " !!!!!!!!! ", " !!!!!!!!! ", "  !!!!!!!  ", "   !!!!!   "]
+        icone(&s, 0x5000, goutte, ["!": "#1583E0"])
+        icone(&s, 0x6511, goutte, ["!": t.coursEau])
+        let maison = ["     !     ", "    !!!    ", "   !!!!!   ", "  !!!!!!!  ", " !!!!!!!!! ", "!!!!!!!!!!!", " !!!!!!!!! ", " !!!   !!! ", " !!!   !!! ", " !!!   !!! "]
+        icone(&s, 0x2b02, maison, ["!": t.sentier])
+        icone(&s, 0x2b06, maison, ["!": t.piste])
+        let col = ["!!       !!", " !!     !! ", "  !!   !!  ", "   !! !!   ", "    !!!    "]
+        icone(&s, 0x6601, col, ["!": t.courbeMaitresse])
+        let parking = ["!!!!!!!!!!!", "!!!#####!!!", "!!!#!!!##!!", "!!!#!!!##!!", "!!!#####!!!", "!!!#!!!!!!!", "!!!#!!!!!!!", "!!!#!!!!!!!", "!!!!!!!!!!!"]
+        icone(&s, 0x2f0b, parking, ["!": "#2563C9", "#": "#FFFFFF"], police: muet)
+        let rond = ["  !!!!!  ", " !!!!!!! ", "!!!###!!!", "!!#####!!", "!!#####!!", "!!#####!!", "!!!###!!!", " !!!!!!! ", "  !!!!!  "]
+        for x in [0x2c04, 0x2b03, 0x4a00, 0x2c02, 0x2f0c, 0x2e02, 0x2e05, 0x2a00, 0x2b01, 0x2f01, 0x2f13] {
+            icone(&s, x, rond, ["!": t.repere, "#": "#FFFFFF"])
+        }
+        return s
+    }
+
+    private func hex(_ x: Int) -> String { String(format: "%02x", x) }
+
+    private func etiquette(_ police: String) -> String {
+        "ExtendedLabels=Y\nFontStyle=\(police)\nCustomColor=Day\nDaycustomColor:\(theme.texte)\n[end]\n"
+    }
+
+    private func icone(_ s: inout String, _ x: Int, _ dessin: [String], _ couleurs: [Character: String], police: String = "SmallFont") {
+        s += "[_point]\nType=0x\(String(format: "%02x", x >> 8))\nSubType=0x\(hex(x & 0xff))\nExtendedLabels=Y\nFontStyle=\(police)\nCustomColor=Day\nDaycustomColor:\(theme.texte)\n"
+        s += "DayXpm=\"\(dessin[0].count) \(dessin.count) \(couleurs.count + 1) 1\"\n"
+        for (c, v) in couleurs.sorted(by: { $0.key < $1.key }) { s += "\"\(c) c \(v)\"\n" }
+        s += "\"  c none\"\n" + dessin.map { "\"\($0)\"\n" }.joined() + "[end]\n"
+    }
+}
