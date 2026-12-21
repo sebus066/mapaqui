@@ -8,7 +8,7 @@ import fs from 'fs';
 
 const [exe, sortie] = process.argv.slice(2);
 fs.mkdirSync(sortie, { recursive: true });
-const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' }, stdio: 'inherit' });
+const app = spawn(exe, { env: { ...process.env, TOPO_PORT: '9222' }, stdio: 'inherit' });
 let fini = false;
 app.on('exit', c => { fini = true; console.log('application fermée, code', c); });
 let nav;

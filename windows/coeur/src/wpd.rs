@@ -31,8 +31,7 @@ pub fn ouvrir() -> Res<Option<Box<dyn Mtp>>> {
 /// D'après l'identifiant USB du fabricant : « \\?\usb#vid_091e&pid_… ».
 fn marque(id: &str) -> Option<Marque> {
     let i = id.to_lowercase();
-    if i.contains("vid_091e") { Some(Marque::Garmin) } else if i.contains("vid_0da4") { Some(Marque::Polar) }
-    else if cfg!(feature = "essai-wpd") { Some(Marque::Garmin) } else { None }
+    if i.contains("vid_091e") { Some(Marque::Garmin) } else if i.contains("vid_0da4") { Some(Marque::Polar) } else { None }
 }
 
 unsafe fn lire_et_liberer(p: PWSTR) -> String {
@@ -64,7 +63,6 @@ impl Appareil {
         // Premier stockage qui contient un dossier GARMIN ; Polar range ses cartes à la racine du stockage.
         for id in a.enfants("DEVICE")? {
             let i = a.infos(&id)?;
-            if cfg!(feature = "essai-wpd") { eprintln!("{id} : {} {:?} {:?}, contient {:?}", i.nom, i.genre, i.categorie, a.enfants(&id)) }
             if i.genre != WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT || i.categorie != WPD_FUNCTIONAL_CATEGORY_STORAGE { continue }
             let d = if marque == Marque::Polar { Some(id.clone()) } else {
                 let mut trouve = None;

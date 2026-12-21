@@ -225,6 +225,11 @@ fn quitter(app: AppHandle, a: Etat_) { a.annule.store(true, Ordering::SeqCst); a
 
 fn main() {
     outils::lier_les_enfants();
+    let mut contexte = tauri::generate_context!();
+    // Essais automatiques seulement : ouvre un port local pour piloter la fenêtre.
+    if let Some(port) = std::env::var("TOPO_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+        contexte.config_mut().app.windows[0].additional_browser_args = Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }))
         .plugin(tauri_plugin_dialog::init())
@@ -253,7 +258,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![demarrer, garder_options, region, regions_pretes, etat_region, oublier_region, creer, annuler, appareil, envoyer, supprimer,
             choisir_copie, sauvegarder, choisir_carte, ajouter, chercher, montrer_fichier, ouvrir_site, quitter])
-        .run(tauri::generate_context!())
+        .run(contexte)
         .expect("la fenêtre n'a pas pu s'ouvrir");
 }
 
