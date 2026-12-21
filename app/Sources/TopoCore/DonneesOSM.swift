@@ -5,7 +5,7 @@ struct DonneesOSM {
     let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 60
-        c.httpAdditionalHeaders = ["User-Agent": "Mapaqui/0.2"]
+        c.httpAdditionalHeaders = ["User-Agent": "Mapaqui/0.3"]
         return URLSession(configuration: c)
     }()
 

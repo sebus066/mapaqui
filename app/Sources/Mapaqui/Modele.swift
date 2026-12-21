@@ -16,13 +16,21 @@ final class Modele: ObservableObject {
     }
     enum Liaison: Equatable { case recherche, absente, presente(EtatMontre), souci(String) }
     enum Etendue: String, CaseIterable, Identifiable { case zone = "Zone libre", region = "Pays ou région"; var id: String { rawValue } }
-    enum Fond: String, CaseIterable, Identifiable { case plan = "Plan", satellite = "Satellite"; var id: String { rawValue } }
+    enum Fond: String, CaseIterable, Identifiable { case plan = "Plan", topo = "Topo", satellite = "Satellite"; var id: String { rawValue } }
+    enum Onglet: String, CaseIterable, Identifiable { case carte = "Carte", trace = "Tracé"; var id: String { rawValue } }
 
     @Published var nom = "Fenouillèdes" { didSet { if nom != oldValue { invalider() } } }
     @Published var zone = Zone(ouest: 2.440, sud: 42.765, est: 2.565, nord: 42.855) { didSet { if zone != oldValue { invalider() } } }
     @Published var theme = Theme.rando { didSet { if theme != oldValue { invalider() } } }
     @Published var options = Modele.optionsGardees() { didSet { if options != oldValue { invalider(); garderOptions() } } }
     @Published var fond = Fond.plan
+    /// Les sentiers ne se voient bien que sur le fond topo : on l'affiche en ouvrant les tracés.
+    @Published var onglet = Onglet.carte { didSet {
+        guard onglet != oldValue else { return }
+        if onglet == .trace, fond == .plan { fond = .topo } else if onglet == .carte, fond == .topo { fond = .plan }
+        if onglet == .trace, let z = tracage.trace.emprise { cadrer?(z) }
+    } }
+    let tracage: ModeleTrace
     @Published var etendue = Etendue.zone { didSet { if etendue != oldValue { changerEtendue() } } }
     @Published var regionChoisie = "france" { didSet { if regionChoisie != oldValue { changerEtendue() } } }
     @Published private(set) var etatRegion: EtatRegion?
@@ -56,6 +64,7 @@ final class Modele: ObservableObject {
         let env = ProcessInfo.processInfo.environment
         let res = env["TOPO_RESSOURCES"].map { URL(fileURLWithPath: $0) } ?? Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")
         dossier = Rangement.dossier()
+        tracage = ModeleTrace(dossier: dossier)
         fabrique = Fabrique(ressources: res, travail: dossier)
         grande = GrandeCarte(ressources: res, travail: dossier)
         regions = Region.toutes(res)
@@ -88,13 +97,19 @@ final class Modele: ObservableObject {
     var peutCreer: Bool { !occupe && !tropGrande && nomValide && !(region != nil && etatRegion?.tropGrande == true) }
     var carte: CarteFaite? { switch phase { case .prete(let c), .envoyee(let c), .envoi(let c, _): c; default: nil } }
     var peutEnvoyer: Bool { if case .prete = phase { etatMontre?.marque == .garmin && !dejaPresente } else { false } }
+    var peutEnvoyerTrace: Bool { !occupe && etatMontre?.marque == .garmin }
     var dejaPresente: Bool { carte.map { c in etatMontre?.cartes.contains { $0.fichier == c.nomMontre } ?? false } ?? false }
     /// Les autres cartes ajoutées peuvent se superposer à la nôtre.
     var autresCartes: [CarteMontre] { etatMontre?.cartes.filter { !$0.deGarmin && $0.fichier != carte?.nomMontre } ?? [] }
 
     // Les choix d'affichage sont retrouvés à la prochaine ouverture.
     private static func optionsGardees() -> Options {
-        Rangement.reglage("options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
+        var o = Rangement.reglage("options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
+        if !UserDefaults.standard.bool(forKey: "pointsRemarquables") {
+            o.completer()
+            UserDefaults.standard.set(try? JSONEncoder().encode(o), forKey: "options"); UserDefaults.standard.set(true, forKey: "pointsRemarquables")
+        }
+        return o
     }
     private func garderOptions() {
         var o = options
@@ -199,10 +214,18 @@ final class Modele: ObservableObject {
         transferer("Envoi de \(f.lastPathComponent)") { try await m.envoyerPolar(f, avancement: $0) }
     }
 
+    func envoyerTrace(_ f: URL, nom: String, fini: @escaping @MainActor () -> Void) {
+        let m = montre
+        transferer("Envoi du tracé", fini: fini) { av in
+            defer { try? FileManager.default.removeItem(at: f) }
+            try await m.envoyerTrace(f, nom: nom, avancement: av)
+        }
+    }
+
     // MARK: Cartes de la montre
 
     /// Un échange avec la montre à la fois ; on revient ensuite à l'état précédent.
-    private func transferer(_ titre: String, _ action: @escaping @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void) {
+    private func transferer(_ titre: String, fini: (@MainActor () -> Void)? = nil, _ action: @escaping @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void) {
         guard !occupe else { return }
         let avant = phase
         phase = .transfert(titre, 0); chrono = nil; restant = nil
@@ -214,6 +237,7 @@ final class Modele: ObservableObject {
                 try await action { p in
                     Task { @MainActor [weak self] in if case .transfert(titre, _) = self?.phase { self?.phase = .transfert(titre, p); self?.estimer(titre, p) } }
                 }
+                fini?()
             } catch is CancellationError {} catch { alerte = error.localizedDescription }
             phase = avant
             await actualiserMontre()
@@ -277,6 +301,11 @@ final class Modele: ObservableObject {
 
     func choisir(_ m: MKMapItem) {
         let c = m.placemark.coordinate
+        if onglet == .trace { // on déplace la vue, sans toucher à la carte en préparation
+            let d = 2.0 / 111
+            cadrer?(Zone(ouest: c.longitude - d, sud: c.latitude - d, est: c.longitude + d, nord: c.latitude + d))
+            recherche = ""; resultats = []; return
+        }
         let dLat = 5.0 / 110.57, dLon = 5.0 / (111.32 * cos(c.latitude * .pi / 180))
         zone = Zone(ouest: c.longitude - dLon, sud: c.latitude - dLat, est: c.longitude + dLon, nord: c.latitude + dLat)
         if let n = m.placemark.locality ?? m.name { nom = n }

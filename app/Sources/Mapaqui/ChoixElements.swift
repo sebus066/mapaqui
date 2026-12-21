@@ -4,7 +4,7 @@ import TopoCore
 /// Cases à cocher, groupées et repliables, avec des sélections toutes faites.
 struct ChoixElements: View {
     @EnvironmentObject var m: Modele
-    @State private var ouverts: Set<Element.Groupe> = [.chemins]
+    @State private var ouverts: Set<Element.Groupe> = [.chemins, .remarquables]
 
     private let modeles: [(String, Set<Element>)] = [("Essentiel", Options.essentiel), ("Rando", Options.randonnee), ("Vélo", Options.cyclisme), ("Tout", Options.tout)]
 

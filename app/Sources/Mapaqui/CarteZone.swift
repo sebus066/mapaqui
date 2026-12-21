@@ -5,6 +5,7 @@ import TopoCore
 /// Carte Apple avec un cadre que l'on déplace et redimensionne directement.
 struct CarteZone: NSViewRepresentable {
     @EnvironmentObject var modele: Modele
+    @EnvironmentObject var tracage: ModeleTrace
 
     func makeCoordinator() -> Coordinateur { Coordinateur() }
 
@@ -26,6 +27,18 @@ struct CarteZone: NSViewRepresentable {
         c.changement = { [weak modele] z in modele?.zone = z }
         boite.addSubview(c)
         context.coordinator.cadre = c
+        let t = CalqueTrace(carte: v)
+        t.frame = v.bounds
+        t.autoresizingMask = [.width, .height]
+        t.deplacer = { [weak tracage] i, p in tracage?.deplacer(i, vers: p) }
+        t.supprimer = { [weak tracage] i in tracage?.supprimer(i) }
+        boite.addSubview(t)
+        context.coordinator.calque = t
+        context.coordinator.clic = { [weak modele, weak tracage] p in if modele?.onglet == .trace { tracage?.ajouter(p) } }
+        let g = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinateur.cliquer(_:)))
+        g.delegate = context.coordinator
+        v.addGestureRecognizer(g)
+        tracage.cadrer = { [weak v] z in v?.montrer(z, anime: true) }
         modele.cadrer = { [weak v] z in v?.montrer(z, anime: true) }
         modele.zoneVisible = { [weak v] in
             guard let v, v.bounds.width > 0 else { return nil }
@@ -41,10 +54,18 @@ struct CarteZone: NSViewRepresentable {
         guard let v = k.carte else { return }
         if k.fond != modele.fond {
             k.fond = modele.fond
-            v.preferredConfiguration = modele.fond == .plan
-                ? MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
-                : MKHybridMapConfiguration(elevationStyle: .flat)
+            v.preferredConfiguration = modele.fond == .satellite
+                ? MKHybridMapConfiguration(elevationStyle: .flat)
+                : MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
+            if modele.fond == .topo { v.insertOverlay(k.topo, at: 0, level: .aboveLabels) } else { v.removeOverlay(k.topo) }
         }
+        let trace = modele.onglet == .trace
+        k.cadre?.isHidden = trace
+        k.calque?.isHidden = !trace
+        k.calque?.etapes = tracage.etat.etapes
+        k.calque?.actif = !tracage.calcul
+        k.calque?.survol = tracage.survol.flatMap { tracage.trace.points.indices.contains($0) ? tracage.trace.points[$0] : nil }
+        k.montrer(trace ? tracage.trace.points : [])
         k.cadre?.actif = !modele.occupe
         k.cadre?.alerte = modele.tropGrande
         k.cadre?.zone = modele.zone
@@ -61,13 +82,39 @@ struct CarteZone: NSViewRepresentable {
         }
     }
 
-    final class Coordinateur: NSObject, MKMapViewDelegate {
+    final class Coordinateur: NSObject, MKMapViewDelegate, NSGestureRecognizerDelegate {
+        weak var calque: CalqueTrace?
+        var clic: ((PointTrace) -> Void)?
+        let topo = TuilesTopo()
+        private var points: [PointTrace] = [], ligne: MKPolyline?
+
+        func montrer(_ p: [PointTrace]) {
+            guard p != points, let carte else { return }
+            points = p
+            if let ligne { carte.removeOverlay(ligne) }
+            ligne = p.count > 1 ? MKPolyline(coordinates: p.map { .init(latitude: $0.lat, longitude: $0.lon) }, count: p.count) : nil
+            if let ligne { carte.addOverlay(ligne, level: .aboveLabels) }
+        }
+        func mapView(_ mapView: MKMapView, rendererFor o: any MKOverlay) -> MKOverlayRenderer {
+            if let t = o as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: t) }
+            guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
+            return LigneBordee(polyline: l)
+        }
+        @objc func cliquer(_ g: NSClickGestureRecognizer) {
+            guard let carte, g.state == .ended else { return }
+            let c = carte.convert(g.location(in: carte), toCoordinateFrom: carte)
+            clic?(PointTrace(lat: c.latitude, lon: c.longitude))
+        }
+        // Un double clic agrandit la carte : il ne doit pas aussi poser un point.
+        func gestureRecognizer(_ g: NSGestureRecognizer, shouldRequireFailureOf o: NSGestureRecognizer) -> Bool { (o as? NSClickGestureRecognizer)?.numberOfClicksRequired == 2 }
+        func gestureRecognizer(_ g: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith o: NSGestureRecognizer) -> Bool { (o as? NSClickGestureRecognizer)?.numberOfClicksRequired != 2 }
+
         weak var cadre: Cadre?
         weak var carte: MKMapView?
         var fond: Modele.Fond?
         var region: Region?
         var cadree = false
-        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { cadre?.needsDisplay = true }
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { cadre?.needsDisplay = true; calque?.needsDisplay = true }
     }
 }
 

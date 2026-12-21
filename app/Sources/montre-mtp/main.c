@@ -3,8 +3,10 @@
 //   montre-mtp envoyer <fichier> <nom sur la montre>
 //   montre-mtp supprimer <nom sur la montre> <taille attendue>
 //   montre-mtp recuperer <nom sur la montre> <fichier à créer>
+//   montre-mtp envoyer-trace <fichier> <nom.fit>   (parcours, déposé dans GARMIN/NewFiles : l'appareil le range lui-même)
 //   montre-mtp envoyer-polar <fichier>      (carte officielle téléchargée depuis Polar Flow)
 // Par sécurité, seules les cartes « .img » ajoutées peuvent être touchées, jamais les fonds livrés par Garmin.
+// Les parcours ne sont qu'ajoutés : aucun fichier de l'appareil n'est remplacé ni supprimé.
 #include <ctype.h>
 #include <libmtp.h>
 #include <stdio.h>
@@ -39,6 +41,17 @@ static int est_ajoutee(const char *n) {
     return est_img(n) && n[0] != '.' && !est_garmin(n) && !strpbrk(n, "/\\\t\n");
 }
 
+static int est_trace(const char *n) {
+    size_t l = strlen(n);
+    return l > 4 && strcasecmp(n + l - 4, ".fit") == 0 && n[0] != '.' && !strpbrk(n, "/\\\t\n");
+}
+
+static uint32_t sous_dossier(LIBMTP_file_t *l, const char *nom) {
+    for (; l; l = l->next)
+        if (l->filetype == LIBMTP_FILETYPE_FOLDER && l->filename && !strcasecmp(l->filename, nom)) return l->item_id;
+    return 0;
+}
+
 static int progression(uint64_t fait, uint64_t total, void const *d) {
     static int dernier = -1;
     int pct = total ? (int)(fait * 100 / total) : 0;
@@ -56,10 +69,12 @@ int main(int argc, char **argv) {
     int envoyer = !strcmp(cmd, "envoyer") && argc == 4;
     int supprimer = !strcmp(cmd, "supprimer") && argc == 4;
     int recuperer = !strcmp(cmd, "recuperer") && argc == 4;
+    int tracer = !strcmp(cmd, "envoyer-trace") && argc == 4;
     int vers_polar = !strcmp(cmd, "envoyer-polar") && argc == 3;
-    if (!envoyer && !supprimer && !recuperer && !vers_polar && strcmp(cmd, "info")) return echec("usage", cmd);
+    if (!envoyer && !supprimer && !recuperer && !tracer && !vers_polar && strcmp(cmd, "info")) return echec("usage", cmd);
     const char *nom = envoyer ? argv[3] : supprimer || recuperer ? argv[2] : NULL;
     if (nom && !est_ajoutee(nom)) return echec("nom", nom);
+    if (tracer) { nom = argv[3]; if (!est_trace(nom)) return echec("nom", nom); }
     if (vers_polar) { const char *b = strrchr(argv[2], '/'); nom = b ? b + 1 : argv[2]; }
 
     LIBMTP_Init();
@@ -73,7 +88,7 @@ int main(int argc, char **argv) {
     }
     if (choix < 0) return echec("absente", NULL);
     int polar = bruts[choix].device_entry.vendor_id == POLAR;
-    if ((polar && (envoyer || supprimer || recuperer)) || (!polar && vers_polar)) return echec("modele", NULL);
+    if ((polar && (envoyer || supprimer || recuperer || tracer)) || (!polar && vers_polar)) return echec("modele", NULL);
     LIBMTP_mtpdevice_t *m = LIBMTP_Open_Raw_Device_Uncached(&bruts[choix]);
     if (!m) return echec("occupee", NULL);
 
@@ -90,6 +105,12 @@ int main(int argc, char **argv) {
     if (polar) dossier = LIBMTP_FILES_AND_FOLDERS_ROOT;
     if (!dossier) { rc = echec("dossier", NULL); goto fin; }
     liste = LIBMTP_Get_Files_And_Folders(m, stock, dossier);
+    if (tracer) {
+        dossier = sous_dossier(liste, "NewFiles");
+        if (!dossier) { rc = echec("parcours", NULL); goto fin; }
+        liberer(liste);
+        liste = LIBMTP_Get_Files_And_Folders(m, stock, dossier);
+    }
 
     if (!strcmp(cmd, "info")) {
         char *modele = LIBMTP_Get_Modelname(m);
@@ -124,8 +145,8 @@ int main(int argc, char **argv) {
         goto fin;
     }
     if (stat(argv[2], &st) != 0 || st.st_size == 0) { rc = echec("fichier", argv[2]); goto fin; }
-    if (existant) { rc = echec("existe", nom); goto fin; }
-    if ((uint64_t)st.st_size + 50000000ULL > m->storage->FreeSpaceInBytes) { rc = echec("place", NULL); goto fin; }
+    if (existant) { rc = echec(tracer ? "existe-trace" : "existe", nom); goto fin; }
+    if ((uint64_t)st.st_size + (tracer ? 2000000ULL : 50000000ULL) > m->storage->FreeSpaceInBytes) { rc = echec("place", NULL); goto fin; }
 
     LIBMTP_file_t *neuf = LIBMTP_new_file_t();
     neuf->filename = strdup(nom);

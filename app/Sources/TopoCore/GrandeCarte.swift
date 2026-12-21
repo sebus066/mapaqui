@@ -225,6 +225,7 @@ public struct GrandeCarte: Sendable {
         lower-case
         route
         order-by-decreasing-area
+        add-pois-to-areas
         generate-sea: \(Fabrique.mer)
         family-id: \(famille)
         product-id: 1

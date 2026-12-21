@@ -10,6 +10,8 @@ struct Panneau: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    Picker("Que faire", selection: $m.onglet) { ForEach(Modele.Onglet.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+                    if m.onglet == .trace { PanneauTrace() } else { Group {
                     Section_("Étendue") {
                         Picker("Étendue", selection: $m.etendue) { ForEach(Modele.Etendue.allCases) { Text($0.rawValue).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
@@ -38,13 +40,13 @@ struct Panneau: View {
                         }
                         ChoixElements()
                     }
+                    }.disabled(m.occupe) }
                 }
                 .padding(18).padding(.top, 24)
-                .disabled(m.occupe)
             }
             .scrollIndicators(.automatic)
             Divider()
-            VStack(spacing: 14) { BlocMontre(); BlocAction() }.padding(16)
+            VStack(spacing: 14) { BlocMontre(); if m.onglet == .trace { ActionTrace() } else { BlocAction() } }.padding(16)
         }
     }
 }

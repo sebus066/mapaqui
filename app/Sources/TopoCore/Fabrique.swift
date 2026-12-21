@@ -110,7 +110,7 @@ public struct Fabrique: Sendable {
         let titre = nom.folding(options: .diacriticInsensitive, locale: nil)
         let r = try await lancer(ressources.appendingPathComponent("java/bin/java"), [
             "-Xmx2g", "-Djava.awt.headless=true", "-jar", ressources.appendingPathComponent("mkgmap/mkgmap.jar").path,
-            "--gmapsupp", "--latin1", "--lower-case", "--route", "--index", "--order-by-decreasing-area",
+            "--gmapsupp", "--latin1", "--lower-case", "--route", "--index", "--order-by-decreasing-area", "--add-pois-to-areas",
             "--generate-sea=\(Self.mer)",
             "--family-id=\(famille)", "--product-id=1", "--family-name=\(titre)", "--series-name=\(titre)", "--area-name=\(titre)",
             "--mapname=\(numero)", "--description=\(titre)", "--draw-priority=28",

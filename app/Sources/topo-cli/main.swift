@@ -27,6 +27,29 @@ if a.count == 5, a[1] == "volume" { // topo-cli volume <outil> <dossier des volu
     print(try await m.etat()!.cartes.map(\.fichier)); for x in try await m.etat()!.cartes where x.modifiable { try await m.supprimer(x) }; print(try await m.etat()!.cartes.map(\.fichier))
     exit(0)
 }
+if a.count >= 3, a[1] == "lire" { // topo-cli lire <gpx ou fit>…
+    for f in a[2...] {
+        do { let (t, n) = try Trace.lire(URL(fileURLWithPath: f)); print(f.split(separator: "/").last!, "«\(t.nom)»", t.points.count, "points", Int(t.distance), "m", t.points[0], "autres :", n) }
+        catch { print(f.split(separator: "/").last!, "refusé :", error.localizedDescription) }
+    }
+    exit(0)
+}
+if a.count >= 6, a[1] == "trace" { // topo-cli trace <pied|velo> <sortie sans extension> <lat,lon> <lat,lon>… : tracé sur les chemins
+    do {
+        let act = a[2] == "velo" ? Activite.velo : .pied, c = Chemins(), t0 = Date()
+        let e = a[4...].map { $0.split(separator: ",").map { Double($0)! } }.map { PointTrace(lat: $0[0], lon: $0[1]) }
+        var p: [PointTrace] = []
+        for (u, v) in zip(e, e.dropFirst()) {
+            guard let r = try await c.relier(u, v, act) else { print("aucun chemin"); exit(1) }
+            print(String(format: "%.1f s  %d points", Date().timeIntervalSince(t0), r.count)); p += r
+        }
+        let t = Trace(nom: "Tour d'essai é&<", points: try await Chemins.altitudes(Chemins.affiner(p)))
+        try t.gpx().write(to: URL(fileURLWithPath: a[3] + ".gpx")); try t.fit(act).write(to: URL(fileURLWithPath: a[3] + ".fit"))
+        print("OK", Int(t.distance), "m", t.denivele as Any, Int(t.temps(act).last!), "s")
+        for x in [".gpx", ".fit"] { let l = try Trace.lire(URL(fileURLWithPath: a[3] + x)).trace; print(x, l.nom, l.points.count, Int(l.distance), l.denivele as Any) }
+        exit(0)
+    } catch { print("ERREUR \(error.localizedDescription)"); exit(1) }
+}
 if a.count == 8, a[1] == "region" {
     guard let r = Region.toutes(URL(fileURLWithPath: a[2])).first(where: { $0.id == a[4] }), let t = Theme.tous.first(where: { $0.id == a[5] }) else { print("inconnu"); exit(2) }
     var o = Options(); o.equidistance = Int(a[6]) ?? 20; o[.batiments] = a[7] == "1"
@@ -46,9 +69,10 @@ guard a.count == 6 else { print("topo-cli <ressources> <sortie> <nom> <ouest,sud
 let c = a[4].split(separator: ",").compactMap { Double($0) }
 guard c.count == 4, let theme = Theme.tous.first(where: { $0.id == a[5] }) else { print("zone ou thème invalide"); exit(2) }
 let debut = Date()
+var choix = Options(); elements(&choix)
 do {
     let carte = try await Fabrique(ressources: URL(fileURLWithPath: a[1]), travail: URL(fileURLWithPath: a[2]))
-        .creer(nom: a[3], zone: Zone(ouest: c[0], sud: c[1], est: c[2], nord: c[3]), theme: theme, options: Options()) { e, p in
+        .creer(nom: a[3], zone: Zone(ouest: c[0], sud: c[1], est: c[2], nord: c[3]), theme: theme, options: choix) { e, p in
             print(String(format: "%5.1f s  %@ %3.0f %%", Date().timeIntervalSince(debut), e.titre, p * 100))
         }
     print("OK \(carte.fichier.path) \(carte.octets) octets")

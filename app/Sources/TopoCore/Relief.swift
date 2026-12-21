@@ -50,6 +50,30 @@ struct Relief {
         return try await charger(Int(a.0) - 2, Int(a.1) - 2, Int(b.0) + 2, Int(b.1) + 2, cache, avancement)
     }
 
+    /// Altitude du terrain en quelques points, sans charger toute la zone.
+    static func altitudes(_ p: [PointTrace]) async throws -> [Double?] {
+        let px = p.map { pixel($0.lon, $0.lat) }
+        var tuiles: [[Int]: [UInt8]] = [:]
+        // Quatre pixels autour de chaque point : ils peuvent tomber sur des tuiles différentes.
+        let voulues = Set(px.flatMap { q in [0, 1].flatMap { j in [0, 1].map { i in [(Int((q.0 - 0.5).rounded(.down)) + i) >> 8, (Int((q.1 - 0.5).rounded(.down)) + j) >> 8] } } })
+        try await withThrowingTaskGroup(of: ([Int], [UInt8]).self) { g in
+            var suite = voulues.makeIterator()
+            func lancer() { if let t = suite.next() { g.addTask { (t, try await tuile(t[0] & ((1 << z) - 1), t[1], nil)) } } }
+            for _ in 0..<10 { lancer() }
+            while let (t, d) = try await g.next() { tuiles[t] = d; lancer() }
+        }
+        return px.map { q in
+            let x = q.0 - 0.5, y = q.1 - 0.5, i0 = Int(x.rounded(.down)), j0 = Int(y.rounded(.down)), fx = x - Double(i0), fy = y - Double(j0)
+            var e = 0.0
+            for (i, j, w) in [(0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)] {
+                guard let d = tuiles[[(i0 + i) >> 8, (j0 + j) >> 8]], !d.isEmpty else { return nil }
+                let k = (((j0 + j) & 255) * 256 + ((i0 + i) & 255)) * 4
+                e += w * (Double(d[k]) * 256 + Double(d[k + 1]) + Double(d[k + 2]) / 256 - 32768)
+            }
+            return e
+        }
+    }
+
     /// Grand morceau de carte : calcul bloc par bloc (une tuile de niveau 9, soit 2048 points de côté).
     /// La mémoire reste bornée, et la pleine mer est sautée sans télécharger ses altitudes.
     /// Les blocs hors du pays sont sautés aussi : OpenStreetMap n'y a rien livré.

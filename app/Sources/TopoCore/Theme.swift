@@ -109,6 +109,36 @@ struct StyleCarte {
         try f(String(contentsOf: u, encoding: .utf8)).write(to: u, atomically: true, encoding: .utf8)
     }
 
+    /// Élément, condition, nom par défaut, type Garmin, niveau de zoom.
+    private static let remarquables: [(Element, String, String, Int, Int)] = [
+        (.grottes, "natural=cave_entrance | (natural=sinkhole & name=*)", "Grotte", 0x660c, 22),
+        (.cascades, "waterway=waterfall | natural=waterfall", "Cascade", 0x6508, 22),
+        (.cascades, "natural=hot_spring | natural=geyser", "Source chaude", 0x6509, 23),
+        (.rochers, "natural=arch | ((natural=rock | natural=stone) & name=*)", "Arche", 0x6614, 23),
+        (.arbres, "natural=tree & (name=* | denotation=natural_monument | denotation=landmark)", "Arbre remarquable", 0x6618, 23),
+        (.megalithes, "historic=archaeological_site | historic=megalith | historic=stone | historic=rock_art | historic=tomb", "Site ancien", 0x640a, 23),
+        (.chapelles, "amenity=place_of_worship | amenity=monastery | building=chapel | building=church | historic=church | historic=chapel | historic=monastery", "Lieu de culte", 0x6404, 23),
+        (.croix, "historic=wayside_cross | historic=wayside_shrine | man_made=cross", "Croix", 0x6406, 24),
+        (.monuments, "historic=monument | (historic=memorial & memorial!=plaque & memorial!=stolperstein)", "Monument", 0x6402, 24),
+        (.moulins, "man_made=lighthouse | man_made=windmill | man_made=watermill | historic=tower | (man_made=tower & (tower:type=observation | tower:type=watchtower | tower:type=defensive))", "Tour ou moulin", 0x6411, 23),
+        (.moulins, "historic=mine | historic=mine_shaft | historic=mine_adit | man_made=mineshaft | man_made=adit", "Mine", 0x640c, 23),
+    ]
+    /// Dessins des points remarquables : type, « ! », « # », image.
+    private static let dessins: [(Int, String, String, [String])] = [
+        (0x660c, "#8A5A2B", "#000000", ["   .......   ", "  ..!!!!!..  ", " ..!!!!!!!.. ", "..!!!!!!!!!..", ".!!!!###!!!!.", ".!!!#####!!!.", ".!!#######!!.", ".!!#######!!.", ".!!#######!!.", ".!!#######!!.", "............."]),
+        (0x6508, "#1583E0", "#7CC4F5", [".............", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", "...!!.!!.!!..", "  .!!.!!.!!. ", "  .!!.!!.!!. ", "  .!!.!!.!!. ", " ..!!.!!.!!. ", "..#########..", ".###########.", "..#########..", " ........... "]),
+        (0x6509, "#D3421F", "#1583E0", ["  ... ...... ", " ..!...!..!. ", " .!...!..!.. ", " ..!...!..!. ", " .!...!..!.. ", ".............", ".###########.", ".###########.", "..#########..", " ........... "]),
+        (0x6614, "#8E8578", "#5E564B", ["     ....    ", "    ..!!..   ", "   ..!!!!.   ", "   .!!!!!..  ", "  ..!!!!!!.  ", " ..!!!!!!#.. ", "..!!!!!!###..", ".!!!!!!!####.", ".!!!!!!#####.", "............."]),
+        (0x6618, "#2E8B3D", "#7A4A1E", ["    .....    ", "  ...!!!...  ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!!!!!!!. ", " .!!!!!!!!!. ", " ..!!!!!!!.. ", "  ...###...  ", "   ..###..   ", "   .#####.   ", "   .......   "]),
+        (0x640a, "#7B6A9A", "#7B6A9A", [".............", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", "...!!...!!...", "  .!!. .!!.  ", "  .!!. .!!.  ", " ..!!. .!!.. ", " .!!!. .!!!. ", " ..... ..... "]),
+        (0x6404, "#6B3FA0", "#FFFFFF", ["     ...     ", "    ..!..    ", "    .!!!.    ", "    ..!..    ", "   ..!!!..   ", "  ..!!!!!..  ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!!#!!!!. ", " .!!!###!!!. ", " .!!!###!!!. ", " ........... "]),
+        (0x6406, "#6B3FA0", "#6B3FA0", ["   .....   ", "   .!!!.   ", "....!!!....", ".!!!!!!!!!.", ".!!!!!!!!!.", "....!!!....", "   .!!!.   ", "   .!!!.   ", "   .!!!.   ", "   .!!!.   ", "   .....   "]),
+        (0x6402, "#A0522D", "#A0522D", ["     ...     ", "    ..!..    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "   ..!!!..   ", " ...!!!!!... ", " .!!!!!!!!!. ", " ........... "]),
+        (0x6411, "#A0522D", "#FFFFFF", [" ........... ", " .!!.!!!.!!. ", " .!!!!!!!!!. ", " ..!!!!!!!.. ", "  ..!!!!!..  ", "   .!!#!!.   ", "   .!!#!!.   ", "   .!!!!!.   ", "  ..!!!!!..  ", "  .!!!!!!!.  ", "  .........  "]),
+        (0x640c, "#5E564B", "#8A5A2B", ["  .........  ", " ..!!!!!!!.. ", "..!!..#..!!..", ".!!...#...!!.", ".... .#. ....", "     .#.     ", "     .#.     ", "     .#.     ", "     .#.     ", "     ...     "]),
+        (0x6405, "#E08A00", "#E08A00", ["     ...     ", "     .!.     ", "    ..!..    ", ".....!!!.....", ".!!!!!!!!!!!.", "..!!!!!!!!!..", " ..!!!!!!!.. ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!...!!!. ", " .!... ...!. ", " ...     ... "]),
+    ]
+
     private var points: String {
         var t = """
         include 'inc/name';
@@ -136,7 +166,7 @@ struct StyleCarte {
             tourism=camp_site [0x2b03 resolution 23]
             tourism=picnic_site [0x4a00 resolution 24 default_name 'Pique-nique']
             """),
-            (.patrimoine, "historic=castle | historic=ruins [0x2c02 resolution 23]"),
+            (.patrimoine, "historic=castle | historic=ruins | historic=fort | historic=city_gate | historic=manor [0x2c02 resolution 23 default_name 'Ruines']"),
             (.toilettes, "amenity=toilets [0x2f0c resolution 24 default_name 'Toilettes']"),
             (.parkings, "amenity=parking & access!=private & access!=no [0x2f0b resolution 24 default_name 'Parking']"),
             (.trains, """
@@ -150,7 +180,14 @@ struct StyleCarte {
             (.carburant, "amenity=fuel [0x2f01 resolution 24]"),
             (.velo, "shop=bicycle [0x2f13 resolution 24]"),
         ]
+        for (e, si, nom, type, niveau) in Self.remarquables where options[e] { t += "\(si) [0x\(hex(type)) resolution \(niveau) default_name '\(nom)']\n" }
         for (e, r) in regles where options[e] { t += r + "\n" }
+        if options[.curiosites] {
+            // Une grotte à visiter est aussi une « attraction » : décochée, elle ne doit pas revenir par là.
+            for (e, si, _, _, _) in Self.remarquables where !options[e] { t += "\(si) {delete tourism}\n" }
+            if !options[.patrimoine] { t += "historic=castle | historic=ruins | historic=fort | historic=city_gate | historic=manor {delete tourism}\n" }
+            t += "tourism=museum | (tourism=attraction & name=*) [0x6405 resolution 24 default_name 'Musée']\n"
+        }
         return t + "<finalize>\nname=* {name '${name}'}\n"
     }
 
@@ -231,6 +268,7 @@ struct StyleCarte {
         for x in [0x2c04, 0x2b03, 0x4a00, 0x2c02, 0x2f0c, 0x2e02, 0x2e05, 0x2a00, 0x2b01, 0x2f01, 0x2f13, 0x2f08, 0x2f17] {
             icone(&s, x, rond, ["!": t.repere, "#": "#FFFFFF"])
         }
+        for (x, a, b, d) in Self.dessins { icone(&s, x, d, ["!": a, "#": b, ".": t.sombre ? "#F2F2F2" : "#FFFFFF"]) }
         return s
     }
 

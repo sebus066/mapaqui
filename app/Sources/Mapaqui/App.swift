@@ -7,18 +7,37 @@ struct MapaquiApp: App {
     var body: some Scene {
         Window("Mapaqui", id: "principale") {
             Ecran()
-                .environmentObject(modele)
+                .environmentObject(modele).environmentObject(modele.tracage)
                 .frame(minWidth: 980, minHeight: 680)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Créer la carte") { modele.creer() }
+                Button("Créer la carte") { modele.onglet = .carte; modele.creer() }
                     .keyboardShortcut("n").disabled(!modele.peutCreer)
                 Button("Envoyer \(modele.appareil.a)") { modele.envoyer() }
                     .keyboardShortcut("e").disabled(!modele.peutEnvoyer)
+                Divider()
+                Button("Importer un tracé…") { modele.onglet = .trace; modele.tracage.importer() }.keyboardShortcut("o")
             }
+            MenuTrace(m: modele, t: modele.tracage)
+        }
+    }
+}
+
+private struct MenuTrace: Commands {
+    @ObservedObject var m: Modele
+    @ObservedObject var t: ModeleTrace
+    var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Carte") { m.onglet = .carte }.keyboardShortcut("1")
+            Button("Tracé") { m.onglet = .trace }.keyboardShortcut("2")
+            Divider()
+        }
+        CommandMenu("Tracé") {
+            Button("Annuler le dernier point") { t.annuler() }.keyboardShortcut("z", modifiers: [.command, .option]).disabled(m.onglet != .trace || !t.peutAnnuler)
+            Button("Rétablir") { t.retablir() }.keyboardShortcut("z", modifiers: [.command, .option, .shift]).disabled(m.onglet != .trace || !t.peutRetablir)
         }
     }
 }

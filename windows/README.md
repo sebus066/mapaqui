@@ -6,7 +6,7 @@ La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMa
 
 ## Installer
 
-1. Télécharge `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest).
+1. Télécharge `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la [version 0.2.0](https://github.com/sebus066/mapaqui/releases/tag/v0.2.0).
 2. Ouvre-le. L'application n'est pas signée : Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 3. L'installation se fait pour ton compte seulement, sans mot de passe administrateur.
 

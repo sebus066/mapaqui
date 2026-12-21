@@ -77,6 +77,28 @@ public struct Montre: Sendable {
         try await commande(["envoyer", c.fichier.path, c.nomMontre], ligne: progres(avancement))
     }
 
+    /// Dépose un parcours FIT. L'appareil le range dans ses parcours quand on le débranche.
+    public func envoyerTrace(_ f: URL, nom: String, avancement: @escaping @Sendable (Double) -> Void) async throws {
+        guard nom.lowercased().hasSuffix(".fit"), !nom.hasPrefix("."), !nom.contains(where: { "/\\\t\n".contains($0) }) else { throw Souci(texte("envoi")) }
+        if let v = etatVolume(), let d = v.dossier {
+            let fm = FileManager.default, depot = d.appendingPathComponent("NewFiles"), fin = depot.appendingPathComponent(nom)
+            var dossier: ObjCBool = false
+            guard fm.fileExists(atPath: depot.path, isDirectory: &dossier), dossier.boolValue else { throw Souci(texte("parcours")) }
+            guard !fm.fileExists(atPath: fin.path) else { throw Souci(texte("existe-trace")) }
+            guard octets(f) > 0, octets(f) + 2_000_000 < v.libre else { throw Souci(texte("place")) }
+            do {
+                try fm.copyItem(at: f, to: fin)
+                let h = try FileHandle(forUpdating: fin); try h.synchronize(); try h.close()
+                guard fm.contentsEqual(atPath: f.path, andPath: fin.path) else { throw Souci(texte("verification")) }
+            } catch {
+                try? fm.removeItem(at: fin)
+                throw Souci(texte("envoi"))
+            }
+            return avancement(1)
+        }
+        try await commande(["envoyer-trace", f.path, nom], ligne: progres(avancement))
+    }
+
     /// Copie une carte officielle, téléchargée depuis Polar Flow, sur une montre Polar.
     public func envoyerPolar(_ f: URL, avancement: @escaping @Sendable (Double) -> Void) async throws {
         try await commande(["envoyer-polar", f.path], ligne: progres(avancement))
@@ -181,6 +203,8 @@ public struct Montre: Sendable {
         case "occupee": "L'appareil est branché mais ne répond pas. Ferme Garmin Express ou Polar FlowSync, puis débranche-le et rebranche-le."
         case "modele": "Cette carte n'est pas faite pour l'appareil branché."
         case "existe": "Une carte porte déjà ce nom sur l'appareil."
+        case "existe-trace": "Ce tracé attend déjà sur l'appareil. Débranche-le pour qu'il l'enregistre, ou change le nom du tracé."
+        case "parcours": "Cet appareil n'accepte pas les parcours par USB."
         case "place": "Il n'y a pas assez de place sur l'appareil."
         case "verification": "La copie semble incomplète. Supprime la carte de l'appareil, puis renvoie-la."
         case "introuvable": "Cette carte n'est plus sur l'appareil."

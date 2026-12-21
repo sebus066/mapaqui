@@ -4,13 +4,14 @@ import Foundation
 public enum Element: String, CaseIterable, Codable, Sendable, Identifiable {
     case sentiers, balises, cyclables, veloroutes, nomsRues
     case nature, ruisseaux, batiments
-    case sommets, eau, abris, vues, patrimoine, aires, parkings, toilettes
+    case sommets, eau, abris, aires, parkings, toilettes
+    case vues, patrimoine, grottes, cascades, rochers, arbres, megalithes, chapelles, croix, monuments, moulins, curiosites
     case trains, electricite, clotures, limites
     case alimentation, restaurants, hebergements, sante, velo, carburant
     public var id: String { rawValue }
 
     public enum Groupe: String, CaseIterable, Sendable, Identifiable {
-        case chemins = "Chemins et itinéraires", paysage = "Paysage", reperes = "Repères utiles", infra = "Lignes et limites", services = "Commerces et services"
+        case chemins = "Chemins et itinéraires", paysage = "Paysage", reperes = "Repères utiles", remarquables = "Points remarquables", infra = "Lignes et limites", services = "Commerces et services"
         public var id: String { rawValue }
         public var elements: [Element] { Element.allCases.filter { $0.groupe == self } }
     }
@@ -18,7 +19,8 @@ public enum Element: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .sentiers, .balises, .cyclables, .veloroutes, .nomsRues: .chemins
         case .nature, .ruisseaux, .batiments: .paysage
-        case .sommets, .eau, .abris, .vues, .patrimoine, .aires, .parkings, .toilettes: .reperes
+        case .sommets, .eau, .abris, .aires, .parkings, .toilettes: .reperes
+        case .vues, .patrimoine, .grottes, .cascades, .rochers, .arbres, .megalithes, .chapelles, .croix, .monuments, .moulins, .curiosites: .remarquables
         case .trains, .electricite, .clotures, .limites: .infra
         case .alimentation, .restaurants, .hebergements, .sante, .velo, .carburant: .services
         }
@@ -37,7 +39,17 @@ public enum Element: String, CaseIterable, Codable, Sendable, Identifiable {
         case .eau: "Eau potable et sources"
         case .abris: "Refuges et abris"
         case .vues: "Points de vue"
-        case .patrimoine: "Châteaux et ruines"
+        case .patrimoine: "Châteaux, forts et ruines"
+        case .grottes: "Grottes et gouffres"
+        case .cascades: "Cascades et sources chaudes"
+        case .rochers: "Rochers et arches"
+        case .arbres: "Arbres remarquables"
+        case .megalithes: "Mégalithes et sites anciens"
+        case .chapelles: "Chapelles et églises"
+        case .croix: "Croix et calvaires"
+        case .monuments: "Monuments et mémoriaux"
+        case .moulins: "Moulins, phares, tours et mines"
+        case .curiosites: "Musées et curiosités"
         case .aires: "Campings et pique-nique"
         case .parkings: "Parkings"
         case .toilettes: "Toilettes"
@@ -70,4 +82,7 @@ public struct Options: Equatable, Codable, Sendable {
     public static let randonnee: Set<Element> = Set(Element.allCases).subtracting([.veloroutes, .limites, .alimentation, .restaurants, .hebergements, .sante, .velo, .carburant])
     public static let cyclisme: Set<Element> = [.sentiers, .cyclables, .veloroutes, .nomsRues, .nature, .batiments, .sommets, .eau, .aires, .toilettes, .trains, .alimentation, .restaurants, .velo]
     public static let tout = Set(Element.allCases)
+
+    /// Des choix enregistrés avant l'arrivée des points remarquables : on les coche si les châteaux l'étaient déjà.
+    public mutating func completer() { if self[.patrimoine] { affiches.formUnion(Element.Groupe.remarquables.elements.filter { $0 != .vues }) } }
 }

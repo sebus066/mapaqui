@@ -17,15 +17,20 @@ struct Ecran: View {
                 HStack(alignment: .top, spacing: 10) {
                     Recherche().frame(maxWidth: 380)
                     Spacer(minLength: 0)
-                    Button { m.cadreIci() } label: { Label("Cadre ici", systemImage: "viewfinder") }
+                    if m.onglet == .carte { Button { m.cadreIci() } label: { Label("Cadre ici", systemImage: "viewfinder") }
                         .help("Placer la zone au milieu de la carte affichée").disabled(m.occupe)
-                        .buttonStyle(Pastille()).opacity(m.region == nil ? 1 : 0).disabled(m.region != nil)
+                        .buttonStyle(Pastille()).opacity(m.region == nil ? 1 : 0).disabled(m.region != nil) }
                     Picker("Fond", selection: $m.fond) { ForEach(Modele.Fond.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                         .padding(5).background(.thickMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .padding(12)
-                EtiquetteZone().frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 16)
+                if m.onglet == .carte { EtiquetteZone().frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 16) }
+                if m.fond == .topo {
+                    Text("Données © OpenStreetMap, SRTM  ·  Fond © OpenTopoMap (CC-BY-SA)").font(.caption2).foregroundStyle(.black.opacity(0.75))
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.75), in: .rect(cornerRadius: 4))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(6).allowsHitTesting(false)
+                }
             }
         }
         .ignoresSafeArea()
@@ -76,7 +81,7 @@ struct Recherche: View {
             }
         }
         .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .disabled(m.occupe)
+        .disabled(m.occupe && m.onglet == .carte)
     }
 }
 
