@@ -1,0 +1,90 @@
+name: Mapaqui pour Windows
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      ESSAI: ${{ github.workspace }}\essai
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - name: Java, mkgmap et splitter
+        run: ./preparer.ps1
+      - name: Tests du moteur
+        run: cargo test --release -p topo-coeur
+      - name: Outil d'essai
+        run: cargo build --release -p topo-coeur
+      - name: Andorre, dans un dossier avec accents et espace
+        env:
+          TOPO_GARDER: 1
+        run: |
+          New-Item -ItemType Directory -Force $env:ESSAI | Out-Null
+          curl.exe -sSfL -o $env:ESSAI\andorra.osm.pbf https://download.geofabrik.de/europe/andorra-latest.osm.pbf
+          $t = "$env:ESSAI\Données d'été"
+          ./target/release/topo-cli.exe region ressources $t andorra rando 20 1
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem $t -Recurse -Filter version.txt | Get-Content
+          Get-FileHash -Algorithm MD5 $env:ESSAI\andorra.osm.pbf
+          ./target/release/topo-cli.exe styles ressources $env:ESSAI\styles
+          $a = (Get-ChildItem "$t\donnees\andorra" -Directory -Filter "relief-20*")[0].FullName
+          python essais/comparer.py empreinte $a "$t\TM_Andorre.img" | Tee-Object $env:ESSAI\empreinte.json
+      - name: Zone libre
+        run: ./target/release/topo-cli.exe zone ressources "$env:ESSAI\Données d'été" "Fenouillèdes" "2.44,42.765,2.565,42.855" rando
+      - name: Protections, sur un faux appareil
+        run: |
+          ./essais/faux-edge.ps1 $env:ESSAI\volumes\EDGE
+          ./target/release/topo-cli.exe volume $env:ESSAI\volumes "$env:ESSAI\Données d'été\TM_Andorre.img"
+      - name: Faux Edge monté comme un vrai lecteur, et recherche MTP
+        run: |
+          ./essais/faux-edge.ps1 $env:ESSAI\edge -Disque
+          ./target/release/topo-cli.exe appareil | Tee-Object -Variable r
+          if ($LASTEXITCODE -or "$r" -notmatch 'Edge 1040') { exit 1 }
+      - name: Paquet installable
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: Installer puis piloter l'application
+        env:
+          TOPO_DONNEES: ${{ github.workspace }}\essai\Données interface
+          TOPO_FICHIER: ${{ github.workspace }}\essai\copie.img
+        run: |
+          $i = (Get-ChildItem target\release\bundle\nsis\*.exe)[0]
+          Start-Process -Wait $i.FullName /S
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Mapaqui\*.exe" | Where-Object Name -notmatch 'uninstall')[0].FullName
+          Get-ChildItem "$env:LOCALAPPDATA\Mapaqui", "$env:LOCALAPPDATA\Mapaqui\ressources"
+          npm install --no-save --no-package-lock --prefix essais playwright-core
+          node essais/interface.mjs $exe $env:ESSAI\captures
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process -Wait "$env:LOCALAPPDATA\Mapaqui\uninstall.exe" /S
+          Start-Sleep 5
+          if (Test-Path $exe) { throw 'désinstallation incomplète' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mapaqui-installateur
+          path: windows/target/release/bundle/nsis/*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essais
+          path: |
+            essai/andorra.osm.pbf
+            essai/empreinte.json
+            essai/styles
+            essai/captures
+            essai/Données d'été/*.img
+            essai/Données d'été/atelier-*/**
+            essai/Données d'été/donnees/andorra/**

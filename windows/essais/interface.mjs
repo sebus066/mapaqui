@@ -1,0 +1,94 @@
+// Pilote la vraie application installée, comme un utilisateur, avec un faux Edge.
+//   node interface.mjs <mapaqui.exe> <dossier de captures>
+// Le faux Edge est un disque monté par l'essai ; TOPO_DONNEES et TOPO_FICHIER viennent de l'environnement.
+import { chromium } from 'playwright-core';
+import { spawn } from 'child_process';
+import assert from 'assert';
+import fs from 'fs';
+
+const [exe, sortie] = process.argv.slice(2);
+fs.mkdirSync(sortie, { recursive: true });
+const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' }, stdio: 'inherit' });
+let fini = false;
+app.on('exit', c => { fini = true; console.log('application fermée, code', c); });
+let nav;
+for (let i = 0; !nav && i < 60; i++) { await new Promise(r => setTimeout(r, 1000)); nav = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null); }
+assert(nav, "la fenêtre ne s'est pas ouverte");
+const p = nav.contexts()[0].pages()[0];
+const erreurs = [];
+p.on('console', m => m.type() === 'error' && erreurs.push(m.text())); p.on('pageerror', e => erreurs.push(String(e)));
+let n = 0;
+const photo = async t => { await p.screenshot({ path: `${sortie}/${++n}-${t}.png` }); console.log('vu :', t); };
+const attendre = (t, ms = 30000) => p.locator('footer').first().getByText(t).first().waitFor({ timeout: ms });
+
+try {
+  await attendre('Edge 1040', 60000);
+  await p.waitForTimeout(4000); // fond de carte
+  assert(await p.locator('.leaflet-tile-loaded').count() > 3, 'pas de fond de carte');
+  await photo('accueil');
+
+  // Fonds Garmin protégés, copie sur le PC
+  await p.click('#gerer');
+  await p.getByText("Fonds Garmin d'origine, protégés").waitFor();
+  assert.equal(await p.locator('.fiche input').count(), 1, 'une seule carte doit pouvoir être cochée');
+  await photo('gestion');
+  await p.getByRole('button', { name: 'Enregistrer MapEssai sur le PC' }).click();
+  await p.locator('#supprimer').waitFor();
+  await p.waitForTimeout(1500);
+  assert(fs.existsSync(process.env.TOPO_FICHIER), 'copie absente');
+  await p.getByRole('button', { name: 'Fermer' }).click();
+
+  // Création puis annulation
+  await p.fill('#nom', 'Essai Été');
+  await p.getByRole('button', { name: 'Créer la carte' }).click();
+  await attendre(/Étape \d sur 3/);
+  await p.getByRole('button', { name: 'Annuler' }).click();
+  await p.getByRole('button', { name: 'Créer la carte' }).waitFor();
+
+  // Création complète, envoi
+  await p.getByRole('button', { name: 'Créer la carte' }).click();
+  await attendre(/Étape 3 sur 3/, 240000);
+  await photo('creation');
+  await attendre('Carte prête', 240000);
+  await photo('prete');
+  await p.getByRole('button', { name: "Envoyer à l'Edge" }).click();
+  await attendre("Carte copiée sur l'Edge", 120000);
+  await photo('envoyee');
+
+  // Suppression, d'abord refusée puis confirmée
+  await p.click('#gerer');
+  await p.getByRole('checkbox', { name: 'Sélectionner Essai Ete' }).click();
+  await p.click('#supprimer');
+  await p.locator('#question').getByRole('button', { name: 'Annuler' }).click();
+  assert.equal(await p.locator('.fiche').getByText('Essai Ete').count(), 1);
+  await p.click('#supprimer');
+  await photo('suppression');
+  await p.getByRole('button', { name: 'Supprimer la carte' }).click();
+  await p.locator('.fiche').getByText('Essai Ete').waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Fermer' }).click();
+
+  // Pays, recherche, satellite, sombre
+  await p.locator('#etendue').getByText('Pays ou région').click();
+  await p.click('#bouton-region');
+  await p.fill('#regions input', 'andorre');
+  await photo('pays');
+  await p.keyboard.press('Enter');
+  await p.locator('#info-etendue').getByText(/à télécharger|sur ce PC/).waitFor();
+  await p.fill('#recherche input', 'Canigou');
+  await p.locator('#resultats button').first().waitFor();
+  await photo('recherche');
+  await p.locator('#resultats button').first().click();
+  await p.locator('#fond').getByText('Satellite').click();
+  await p.emulateMedia({ colorScheme: 'dark' });
+  await p.waitForTimeout(4000);
+  await photo('sombre');
+  assert.deepEqual(erreurs, []);
+  console.log("INTERFACE : tout s'est passé comme prévu");
+} catch (e) {
+  await photo('echec').catch(() => {});
+  console.log(await p.locator('body').innerText().catch(() => ''), erreurs);
+  process.exitCode = 1; console.error(e);
+}
+await nav.close().catch(() => {});
+if (!fini) app.kill();
+setTimeout(() => process.exit(), 1500);

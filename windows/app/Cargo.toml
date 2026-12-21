@@ -1,0 +1,20 @@
+[package]
+name = "mapaqui"
+version.workspace = true
+edition.workspace = true
+description = "Mapaqui"
+
+[features]
+essai-wpd = ["topo-coeur/essai-wpd"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+topo-coeur = { path = "../coeur" }

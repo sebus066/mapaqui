@@ -1,0 +1,13 @@
+Mapaqui pour Windows utilise ou contient :
+
+- mkgmap r4924 (GPL v2) et splitter r654 (GPL v2), non modifiés : https://www.mkgmap.org.uk/download/
+  Sources : https://svn.mkgmap.org.uk/mkgmap/
+- OpenJDK 25, version Eclipse Temurin (GPL v2 avec exception Classpath) : https://adoptium.net
+- Leaflet 1.9.4 (BSD 2 clauses) : https://leafletjs.com
+- Tauri et des bibliothèques Rust (MIT, Apache 2.0 et licences voisines) ; liste exacte dans windows/Cargo.lock
+- Données © les contributeurs d'OpenStreetMap (ODbL), extraits et contours Geofabrik.
+- Relief : Terrain Tiles (Mapzen, Tilezen et leurs sources).
+- Fond satellite : Sentinel-2 cloudless, https://s2maps.eu, par EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées).
+- Recherche de lieux : Photon, https://photon.komoot.io
+
+Le code de Mapaqui et de quoi le recompiler : https://github.com/sebus066/mapaqui

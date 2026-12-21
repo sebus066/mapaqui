@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mapaqui",
+  "version": "0.2.0",
+  "identifier": "fr.local.mapaqui.windows",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "Mapaqui", "width": 1280, "height": 820, "minWidth": 980, "minHeight": 680, "center": true, "dragDropEnabled": false }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: tuile: http://tuile.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Mapaqui",
+    "copyright": "Données : contributeurs d'OpenStreetMap (ODbL). Relief : Terrain Tiles. Fabrication : mkgmap (GPL).",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "languages": ["French"], "displayLanguageSelector": false }
+    }
+  }
+}

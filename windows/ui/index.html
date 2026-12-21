@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Mapaqui</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="panneau">
+  <div id="reglages">
+    <section>
+      <h2>Étendue</h2>
+      <div class="segments" id="etendue" role="group" aria-label="Étendue">
+        <button data-v="zone">Zone libre</button><button data-v="region">Pays ou région</button>
+      </div>
+      <button id="bouton-region" aria-haspopup="dialog"><span><b></b><small></small></span><svg class="i"><use href="#i-choix"/></svg></button>
+      <div id="info-etendue" class="aide"></div>
+    </section>
+    <section>
+      <h2><label for="nom">Nom de la carte</label></h2>
+      <input id="nom" type="text" maxlength="60" placeholder="Nom affiché sur l'appareil" autocomplete="off" spellcheck="false">
+    </section>
+    <section>
+      <h2>Style</h2>
+      <div id="montre"><canvas width="352" height="352" aria-hidden="true"></canvas><svg id="fleche" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21 12 16.5 4 21z"/></svg></div>
+      <div id="themes" role="group" aria-label="Style"></div>
+      <p id="resume" class="aide centre"></p>
+    </section>
+    <section>
+      <h2>Afficher sur la carte</h2>
+      <label class="ligne"><svg class="i"><use href="#i-relief"/></svg><span>Courbes de niveau</span><input id="courbes" type="checkbox" class="bascule" role="switch"></label>
+      <div class="segments decale" id="equidistance" role="group" aria-label="Une courbe tous les">
+        <button data-v="10">10 m</button><button data-v="20">20 m</button><button data-v="50">50 m</button>
+      </div>
+      <div class="segments" id="modeles" role="group" aria-label="Sélections toutes faites"></div>
+      <div id="groupes"></div>
+      <p id="note-routage" class="aide petit" hidden>Ce qui est masqué n'est plus utilisé pour calculer un itinéraire sur l'appareil.</p>
+    </section>
+  </div>
+  <footer>
+    <div id="appareil"></div>
+    <div id="action" aria-live="polite"></div>
+  </footer>
+</aside>
+<main>
+  <div id="carte"></div>
+  <div id="outils">
+    <div id="recherche" class="verre">
+      <div class="champ"><svg class="i"><use href="#i-loupe"/></svg><input type="text" placeholder="Chercher une commune, un sommet…" aria-label="Chercher un lieu" autocomplete="off" spellcheck="false"><button aria-label="Effacer la recherche" hidden><svg class="i"><use href="#i-croix"/></svg></button></div>
+      <div id="resultats"></div>
+    </div>
+    <span></span>
+    <button id="cadre-ici" class="verre" title="Placer la zone au milieu de la carte affichée"><svg class="i"><use href="#i-cadre"/></svg>Cadre ici</button>
+    <div class="segments verre" id="fond" role="group" aria-label="Fond"><button data-v="plan">Plan</button><button data-v="satellite">Satellite</button></div>
+  </div>
+  <div id="etiquette" class="verre"></div>
+</main>
+
+<dialog id="regions" aria-label="Choisir un pays ou une région">
+  <input type="text" placeholder="Chercher un pays, une région…" aria-label="Chercher un pays, une région" autocomplete="off" spellcheck="false">
+  <div class="liste"></div>
+</dialog>
+<dialog id="gestion" aria-label="Cartes de l'appareil"></dialog>
+<dialog id="question" role="alertdialog"><h3></h3><p></p><div class="boutons"></div></dialog>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-choix" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-relief" viewBox="0 0 24 24"><path d="m2 19 7-12 4 7 2.5-4L22 19z"/></symbol>
+    <symbol id="i-loupe" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-croix" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-cadre" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-montre" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 9.5V12l1.5 1M9 6.5 9.6 2.5h4.8l.6 4M9 17.5l.6 4h4.8l.6-4"/></symbol>
+    <symbol id="i-edge" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.7"/><circle cx="18.5" cy="16.5" r="3.7"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3.5 7.5L15 9M7.5 9H10M15 9l-1-3h2.5"/></symbol>
+    <symbol id="i-gps" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 6.5L8 16l2.5-6.5z"/></symbol>
+    <symbol id="i-cable" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></symbol>
+    <symbol id="i-alerte" viewBox="0 0 24 24"><path d="M12 3.5 22 20.5H2zM12 10v5M12 17.7v.1"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.5"/></symbol>
+    <symbol id="i-coche" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-carte" viewBox="0 0 24 24"><path d="m3 6 6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5zM9 3.5V18M15 6v14.5"/></symbol>
+    <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-encore" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></symbol>
+    <symbol id="i-cadenas" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
+  </defs>
+</svg>
+<script src="leaflet/leaflet.js"></script>
+<script src="apercu.js"></script>
+<script src="carte.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

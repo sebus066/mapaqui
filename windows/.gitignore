@@ -1,0 +1,5 @@
+/target/
+/ressources/
+/outils/
+/app/gen/
+node_modules/

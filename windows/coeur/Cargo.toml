@@ -1,0 +1,27 @@
+[package]
+name = "topo-coeur"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Essais seulement : accepte n'importe quel appareil portable, pas seulement Garmin et Polar.
+essai-wpd = []
+
+[dependencies]
+flate2 = "1"
+fs4 = "0.13"
+md-5 = "0.10"
+png = "0.17"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+ureq = { version = "2.12", features = ["native-certs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Devices_PortableDevices", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Storage_FileSystem",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_JobObjects", "Win32_System_Power",
+  "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_Security",
+] }
+windows-core = "0.61"

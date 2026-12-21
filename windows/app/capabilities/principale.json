@@ -1,0 +1,1 @@
+{ "identifier": "principale", "description": "La page n'a droit qu'aux commandes de l'application et aux messages d'avancement.", "windows": ["main"], "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"] }
