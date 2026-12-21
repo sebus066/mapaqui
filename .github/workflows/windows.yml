@@ -1,7 +1,8 @@
 name: Mapaqui pour Windows
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
+    paths: ['windows/**', '.github/workflows/windows.yml', app/Donnees/regions.json]
   workflow_dispatch:
 permissions:
   contents: read

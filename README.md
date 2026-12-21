@@ -10,9 +10,9 @@
 
 *Mapa* + *aquí* : « la carte d'ici », en catalan.
 
-Application Mac qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
+Application pour Mac et Windows qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
 
-Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou un pays ou une région à choisir parmi 547. Les données d'un pays sont téléchargées chez Geofabrik au moment où on le demande, puis gardées sur le Mac. Un téléchargement interrompu reprend là où il s'est arrêté.
+Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou un pays ou une région à choisir parmi 547. Les données d'un pays sont téléchargées chez Geofabrik au moment où on le demande, puis gardées sur l'ordinateur. Un téléchargement interrompu reprend là où il s'est arrêté.
 
 Dans les pays qui n'utilisent pas l'alphabet latin, les noms sont affichés en français, sinon en anglais.
 
@@ -28,13 +28,24 @@ Le contenu de la carte se choisit case par case : 26 éléments (sentiers, rando
 
 ## Installer
 
+### Sur Mac
+
 1. Télécharge le fichier `.dmg` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest). Il faut un Mac avec une puce Apple et macOS 26.
 2. Glisse Mapaqui dans le dossier Applications et ouvre-le.
 3. L'app n'est pas vérifiée par Apple, donc macOS la bloque la première fois. Va dans Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
 
 La suite est expliquée pas à pas dans la [notice](notice/Mapaqui-notice.pdf).
 
+### Sur Windows
+
+1. Télécharge le fichier `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest). Il faut Windows 10 ou 11 en 64 bits.
+2. Ouvre-le. L'app n'est pas signée, donc Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
+
+La version Windows a été essayée sur des machines Windows de GitHub avec des appareils simulés. Elle n'a encore jamais été essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS. Le détail est dans [windows/README.md](windows/README.md).
+
 ## Appareils
+
+Ce tableau décrit la version Mac. Avec la version Windows, aucun vrai appareil n'a été essayé.
 
 | Appareil | Ce que fait l'application | Vérification |
 | --- | --- | --- |
@@ -49,6 +60,8 @@ Les fonds livrés par Garmin sont protégés : l'application refuse de les copie
 Les cartes créées ici sont au format Garmin. Le format des cartes Polar n'est pas documenté : l'application ne sait pas en fabriquer.
 
 ## Construire
+
+Pour Windows, voir [windows/README.md](windows/README.md). Pour Mac :
 
 Il faut un Mac Apple Silicon, macOS 26 ou plus récent, les outils de développement Apple et Homebrew.
 
@@ -65,6 +78,7 @@ L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome :
 - `app/Sources/TopoCore` : téléchargement, relief, thèmes, fabrication, dialogue avec la montre.
 - `app/Sources/Mapaqui` : interface SwiftUI.
 - `app/Sources/montre-mtp` : programme USB séparé (libmtp). N'écrase jamais un fichier et refuse de toucher aux fonds Garmin.
+- `windows` : version Windows (Rust et Tauri), avec son propre [README](windows/README.md).
 - `notice` : notice d'utilisation, produite par `notice/construire.sh`.
 - `app/logo.swift` : dessine l'icône, le logo et la bannière à partir du relief réel du Canigó.
 - `app/paquet.sh` : fabrique le `.dmg` à distribuer.
@@ -72,6 +86,6 @@ L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome :
 - `app/Sources/topo-cli` : fabrication en ligne de commande, pour les essais. `TOPO_GARDER=1` conserve les fichiers intermédiaires.
 - `TOPO_ESSAI=1 ./app/construire.sh` construit une copie séparée ; `TOPO_VOLUMES=<dossier>` y remplace `/Volumes` par une fausse montre.
 
-Limites : 600 km² par zone libre (API OpenStreetMap), 4 Go par carte, pas de courbes sous le niveau de la mer, macOS 26 ou plus récent, Mac Apple Silicon.
+Limites : 600 km² par zone libre (API OpenStreetMap), 4 Go par carte, pas de courbes sous le niveau de la mer, macOS 26 ou plus récent sur Mac Apple Silicon, ou Windows 10 ou 11 en 64 bits.
 
 Sources : OpenStreetMap (ODbL), Geofabrik, Terrain Tiles (altitudes), mkgmap et splitter (GPL), libmtp (LGPL).

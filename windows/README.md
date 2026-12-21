@@ -6,7 +6,7 @@ La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMa
 
 ## Installer
 
-1. Télécharge l'installateur `Mapaqui_0.2.0_x64-setup.exe` : onglet Actions du dépôt, dernière fabrication réussie de la branche `windows`, « Mapaqui-installateur ». Il faut être connecté à GitHub.
+1. Télécharge `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest).
 2. Ouvre-le. L'application n'est pas signée : Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 3. L'installation se fait pour ton compte seulement, sans mot de passe administrateur.
 
@@ -52,7 +52,7 @@ cd windows
 npx @tauri-apps/cli@2 build
 ```
 
-L'installateur est dans `target\release\bundle\nsis`. GitHub fait la même chose à chaque envoi sur la branche `windows` : voir `.github/workflows/windows.yml`.
+L'installateur est dans `target\release\bundle\nsis`. GitHub fait la même chose à chaque changement de ce dossier : voir `.github/workflows/windows.yml`.
 
 ## Organisation
 
