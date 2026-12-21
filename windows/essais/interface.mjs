@@ -33,6 +33,10 @@ try {
   await p.waitForTimeout(4000); // fond de carte
   assert(await p.locator('.leaflet-tile-loaded').count() > 3, 'pas de fond de carte');
   await photo('accueil');
+  // Toute la fenêtre doit tenir à l'écran : sur un petit portable, « Créer la carte » serait sinon caché.
+  const e = await p.evaluate(() => [screenY + outerHeight, screen.availTop + screen.availHeight, screenX + outerWidth, screen.availLeft + screen.availWidth]);
+  console.log('bas et droite de la fenêtre, puis de l\'écran :', e);
+  assert(e[0] <= e[1] + 10 && e[2] <= e[3] + 10, "la fenêtre dépasse de l'écran");
 
   // Fonds Garmin protégés, copie sur le PC
   await p.click('#gerer');

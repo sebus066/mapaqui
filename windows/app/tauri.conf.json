@@ -7,7 +7,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "Mapaqui", "width": 1280, "height": 820, "minWidth": 980, "minHeight": 680, "center": true, "dragDropEnabled": false }
+      { "title": "Mapaqui", "width": 1280, "height": 820, "minWidth": 980, "minHeight": 560, "center": true, "preventOverflow": true, "dragDropEnabled": false }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: tuile: http://tuile.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost"
