@@ -25,19 +25,18 @@ Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles rest
 
 | Vérifié | Comment |
 | --- | --- |
-| Même carte que sur Mac | Andorre et Chypre, faites par ce moteur sur un Mac à partir des mêmes données : même taille, relief identique. Les écarts restants existent aussi entre deux fabrications de l'app Mac. Andorre se crée aussi sous Windows, mais ce fichier-là n'a pas été comparé |
+| Même carte que sur Mac | Andorre faite sous Windows et sur Mac à partir des mêmes données : même taille, relief identique. Pareil pour Chypre, avec ce moteur sur Mac. Les petits écarts restants existent aussi entre deux fabrications de l'app Mac |
 | Styles et choix d'éléments | 340 fichiers identiques à ceux du Mac |
-| Interface | Dans un navigateur, avec un faux moteur |
-| Appareil monté comme une clé USB | Protections, envoi, copie et suppression sur un faux Edge (un dossier) ; détection sur un disque virtuel Windows |
+| Application installée | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
+| Appareil monté comme une clé USB | Faux Edge sur un disque virtuel |
+| Liaison MTP, celle des montres | Fausse Forerunner 965 en USB, avec le vrai pilote de Windows : envoi, copie, suppression, arrêt en plein envoi, fonds Garmin refusés. Essai fait avec l'outil en ligne de commande, qui partage son code avec l'application |
 
 | Pas vérifié | |
 | --- | --- |
-| **Liaison MTP, celle des montres** | **Ne marche pas encore.** Windows reconnaît la fausse montre USB, mais Mapaqui répond « L'appareil est branché mais ne répond pas ». Cause à trouver, dans `coeur/src/wpd.rs` ou dans la fausse montre |
-| L'application installée sous Windows | Essai automatique écrit, résultat pas encore relevé |
 | Un vrai PC sous Windows 10 ou 11 | Aucun essai |
 | Une vraie montre Garmin, un vrai Edge ou GPS | Aucun essai. La vitesse, la place et les réactions d'un vrai appareil peuvent différer |
 | L'affichage sur l'appareil d'une carte faite sous Windows | Aucun essai |
-| Polar | Aucun essai, même simulé sous Windows |
+| Polar | Aucun essai avec Windows |
 | Un très grand pays, comme la France entière | Pas essayé avec ce moteur |
 | Les fenêtres « Ouvrir » et « Enregistrer » de Windows | Remplacées par un fichier fixe pendant les essais |
 
