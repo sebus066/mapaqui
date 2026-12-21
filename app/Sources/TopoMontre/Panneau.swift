@@ -10,6 +10,17 @@ struct Panneau: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    Section_("Étendue") {
+                        Picker("Étendue", selection: $m.etendue) { ForEach(Modele.Etendue.allCases) { Text($0.rawValue).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden()
+                        if m.etendue == .region {
+                            Picker("Région", selection: $m.regionChoisie) {
+                                ForEach(m.regions.filter { !$0.estFrance }) { Text($0.nom).tag($0.id) }
+                            }
+                            .labelsHidden()
+                        }
+                        InfoEtendue()
+                    }
                     Section_("Nom de la carte") {
                         TextField("Nom affiché sur la montre", text: $m.nom).textFieldStyle(.roundedBorder).controlSize(.large)
                     }
@@ -40,6 +51,29 @@ struct Panneau: View {
             Divider()
             VStack(spacing: 14) { BlocMontre(); BlocAction() }.padding(16)
         }
+    }
+}
+
+private struct InfoEtendue: View {
+    @EnvironmentObject var m: Modele
+    var body: some View {
+        Group {
+            if m.region == nil {
+                Text("Déplace et redimensionne le cadre sur la carte.")
+            } else if let e = m.etatRegion {
+                if e.pretes {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Données du \((e.date ?? .now).formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "fr_FR")))) déjà sur ce Mac.")
+                        Spacer()
+                        Button("Actualiser") { m.rafraichirDonnees() }.buttonStyle(.link)
+                            .help("Efface ces données pour retélécharger la version du jour")
+                    }
+                } else if e.octetsATelecharger > 0 {
+                    Text("\(taille(e.octetsATelecharger)) à télécharger, plus le relief." + (m.region?.estFrance == true ? " Compte plusieurs heures la première fois ; tu peux continuer à utiliser le Mac." : ""))
+                } else { Text("Taille inconnue : le serveur ne répond pas.") }
+            } else { Text("Vérification des données…") }
+        }
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -122,7 +156,7 @@ private struct BlocMontre: View {
         switch m.liaison {
         case .recherche: "Un instant"
         case .absente: "Branche-la avec son câble USB"
-        case .presente(let e): "Connectée, \(taille(e.libre)) libres"
+        case .presente(let e): e.afficheDesCartes ? "Connectée, \(taille(e.libre)) libres" : "Aucun fond Garmin trouvé : ce modèle n'affiche peut-être pas les cartes"
         case .souci(let s): s
         }
     }
@@ -136,8 +170,8 @@ private struct ListeCartes: View {
         let cartes = m.etatMontre?.cartes ?? [], ici = cartes.filter(\.creeeIci)
         let autres = cartes.filter { !$0.creeeIci && !$0.deGarmin }, garmin = cartes.filter(\.deGarmin)
         VStack(alignment: .leading, spacing: 14) {
-            groupe("Créées avec Topo Montre", ici, vide: "Aucune pour l'instant")
-            if !autres.isEmpty { groupe("Autres cartes ajoutées", autres, vide: "") }
+            if m.etatMontre?.marque != .polar { groupe("Créées avec Topo Montre", ici, vide: "Aucune pour l'instant") }
+            if !autres.isEmpty { groupe(m.etatMontre?.marque == .polar ? "Fichiers sur la montre" : "Autres cartes ajoutées", autres, vide: "") }
             if !garmin.isEmpty {
                 Text("\(garmin.count) fonds Garmin d'origine, \(taille(garmin.map(\.octets).reduce(0, +)))").font(.caption).foregroundStyle(.secondary)
             }
@@ -173,21 +207,24 @@ private struct BlocAction: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if m.etatMontre?.marque == .polar, !m.occupe { polar }
             switch m.phase {
             case .reglage:
                 bouton("Créer la carte", "map.fill", actif: m.peutCreer) { m.creer() }
             case .creation(let e, let p):
-                avancement(e.titre, "Étape \(e.rawValue + 1) sur \(Etape.allCases.count)", (Double(e.rawValue) + p) / Double(Etape.allCases.count))
+                avancement(e.titre, "Étape \((m.etapes.firstIndex(of: e) ?? 0) + 1) sur \(m.etapes.count)" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
                 Button("Annuler") { m.annuler() }.frame(maxWidth: .infinity)
+            case .envoiPolar(let n, let p):
+                avancement("Envoi de \(n)", m.restant ?? "Ne débranche pas le câble", p)
             case .prete(let c):
                 note("checkmark.circle.fill", .green, "Carte prête, \(taille(c.octets))", m.dejaPresente
                      ? "Une carte du même nom est déjà sur la montre. Change le nom, ou supprime l'ancienne dans « Cartes »."
-                     : m.etatMontre == nil ? "Branche la montre pour l'envoyer." : nil)
+                     : m.etatMontre == nil ? "Branche la montre pour l'envoyer." : m.etatMontre?.marque == .polar ? "Cette carte est au format Garmin, une Polar ne peut pas la lire." : nil)
                 bouton("Envoyer à la montre", "arrow.down.to.line", actif: m.peutEnvoyer) { m.envoyer() }
                 Button("Afficher le fichier dans le Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.fichier]) }
                     .buttonStyle(.link).frame(maxWidth: .infinity)
             case .envoi(_, let p):
-                avancement("Envoi à la montre", "Ne débranche pas le câble", p)
+                avancement("Envoi à la montre", "Ne débranche pas le câble" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
             case .envoyee:
                 note("checkmark.circle.fill", .green, "Carte copiée sur la montre", "Débranche-la, puis active la carte dans ses réglages de carte."
                      + (m.autresCartes.isEmpty ? "" : " Désactive \(m.autresCartes.map(\.titre).prefix(1).joined()) au même endroit si elle la recouvre."))
@@ -198,6 +235,22 @@ private struct BlocAction: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: m.occupe)
+    }
+
+    private var polar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Les Polar n'acceptent que les cartes de Polar Flow. Télécharge-la sur leur site, puis envoie-la d'ici.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Ouvrir Polar Flow") { NSWorkspace.shared.open(URL(string: "https://flow.polar.com/maps")!) }
+                Button("Envoyer un fichier…") {
+                    let p = NSOpenPanel()
+                    p.message = "Choisis la carte téléchargée depuis Polar Flow"; p.prompt = "Envoyer"
+                    p.directoryURL = .downloadsDirectory
+                    if p.runModal() == .OK, let u = p.url { m.envoyerPolar(u) }
+                }
+            }
+        }
     }
 
     private func bouton(_ t: String, _ i: String, actif: Bool, _ a: @escaping () -> Void) -> some View {

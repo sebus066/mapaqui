@@ -7,6 +7,7 @@ A="dist/Topo Montre.app/Contents"
 rm -rf "dist/Topo Montre.app"; mkdir -p $A/MacOS $A/Resources
 cp .build/release/TopoMontre .build/release/montre-mtp $A/MacOS/
 cp -R Ressources/ $A/Resources/
+cp Donnees/regions.json $A/Resources/
 if [[ ! -f .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
 cp .build/icone.icns $A/Resources/icone.icns
 cat > $A/Info.plist <<P

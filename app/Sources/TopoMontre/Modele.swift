@@ -11,8 +11,10 @@ final class Modele: ObservableObject {
         case envoi(CarteFaite, Double)
         case envoyee(CarteFaite)
         case erreur(String)
+        case envoiPolar(String, Double)
     }
     enum Liaison: Equatable { case recherche, absente, presente(EtatMontre), souci(String) }
+    enum Etendue: String, CaseIterable, Identifiable { case zone = "Zone libre", region = "Région", france = "France"; var id: String { rawValue } }
     enum Fond: String, CaseIterable, Identifiable { case plan = "Plan", satellite = "Satellite"; var id: String { rawValue } }
 
     @Published var nom = "Fenouillèdes" { didSet { if nom != oldValue { invalider() } } }
@@ -20,6 +22,10 @@ final class Modele: ObservableObject {
     @Published var theme = Theme.rando { didSet { if theme != oldValue { invalider() } } }
     @Published var options = Options() { didSet { if options != oldValue { invalider() } } }
     @Published var fond = Fond.plan
+    @Published var etendue = Etendue.zone { didSet { if etendue != oldValue { changerEtendue() } } }
+    @Published var regionChoisie = "languedoc-roussillon" { didSet { if regionChoisie != oldValue { changerEtendue() } } }
+    @Published private(set) var etatRegion: EtatRegion?
+    let regions: [Region]
     @Published private(set) var phase = Phase.reglage
     @Published private(set) var liaison = Liaison.recherche
     @Published var recherche = ""
@@ -34,6 +40,10 @@ final class Modele: ObservableObject {
     private var requete: Task<Void, Never>?
     private var veille: Task<Void, Never>?
     private let fabrique: Fabrique
+    private let grande: GrandeCarte
+    private var chrono: (cle: String, debut: Date, p0: Double)?
+    @Published private(set) var restant: String?
+    private var avantFrance: Int?
     private let montre: Montre
     let dossier: URL
 
@@ -43,6 +53,8 @@ final class Modele: ObservableObject {
         dossier = URL.applicationSupportDirectory.appendingPathComponent("TopoMontre")
         try? FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
         fabrique = Fabrique(ressources: res, travail: dossier)
+        grande = GrandeCarte(ressources: res, travail: dossier)
+        regions = Region.toutes(res)
         montre = Montre(outil: (Bundle.main.executableURL ?? res).deletingLastPathComponent().appendingPathComponent("montre-mtp"))
         veille = Task { [weak self] in
             while !Task.isCancelled {
@@ -55,32 +67,82 @@ final class Modele: ObservableObject {
     }
 
     var etatMontre: EtatMontre? { if case .presente(let e) = liaison { e } else { nil } }
-    var occupe: Bool { switch phase { case .creation, .envoi: true; default: false } }
-    var tropGrande: Bool { zone.surfaceKm2 > Zone.surfaceMax }
+    var occupe: Bool { switch phase { case .creation, .envoi, .envoiPolar: true; default: false } }
+    /// Région ou France entière ; `nil` pour une zone libre.
+    var region: Region? {
+        switch etendue {
+        case .zone: nil
+        case .region: regions.first { $0.id == regionChoisie }
+        case .france: regions.first(where: \.estFrance)
+        }
+    }
+    var etapes: [Etape] { region == nil ? [.donnees, .relief, .fabrication] : Etape.allCases }
+    var tropGrande: Bool { region == nil && zone.surfaceKm2 > Zone.surfaceMax }
     var nomValide: Bool { !nom.trimmingCharacters(in: .whitespaces).isEmpty }
     var peutCreer: Bool { !occupe && !tropGrande && nomValide }
     var carte: CarteFaite? { switch phase { case .prete(let c), .envoyee(let c), .envoi(let c, _): c; default: nil } }
-    var peutEnvoyer: Bool { if case .prete = phase { etatMontre != nil && !dejaPresente } else { false } }
+    var peutEnvoyer: Bool { if case .prete = phase { etatMontre?.marque == .garmin && !dejaPresente } else { false } }
     var dejaPresente: Bool { carte.map { c in etatMontre?.cartes.contains { $0.fichier == c.nomMontre } ?? false } ?? false }
     /// Les autres cartes ajoutées peuvent se superposer à la nôtre.
     var autresCartes: [CarteMontre] { etatMontre?.cartes.filter { !$0.deGarmin && $0.fichier != carte?.nomMontre } ?? [] }
 
     private func invalider() { if !occupe { phase = .reglage } }
 
+    private func changerEtendue() {
+        invalider()
+        etatRegion = nil
+        // 20 m par défaut pour la France (taille du fichier) ; on rend ensuite le réglage d'avant.
+        if etendue == .france {
+            if avantFrance == nil { avantFrance = options.equidistance; options.equidistance = max(20, options.equidistance) }
+        } else if let e = avantFrance { options.equidistance = e; avantFrance = nil }
+        guard let r = region else { cadrer?(zone); return }
+        nom = r.estFrance ? "France" : r.nom
+        cadrer?(r.emprise)
+        actualiserRegion()
+    }
+
+    func actualiserRegion() {
+        guard let r = region else { return }
+        let g = grande
+        Task { let e = await g.etat(r); if region == r { etatRegion = e } }
+    }
+
+    /// Oublie les données gardées : la prochaine création prendra la version du jour.
+    func rafraichirDonnees() {
+        guard let r = region, !occupe else { return }
+        grande.oublier(r); etatRegion = nil; invalider(); actualiserRegion()
+    }
+
+    /// Estimation à partir de la vitesse constatée depuis le début de l'étape.
+    private func estimer(_ cle: String, _ p: Double) {
+        if chrono?.cle != cle { chrono = (cle, Date(), p); restant = nil; return }
+        guard let c = chrono, p - c.p0 > 0.004 else { return }
+        let ecoule = Date().timeIntervalSince(c.debut)
+        guard ecoule > 6 else { return }
+        let m = Int((ecoule * (1 - p) / (p - c.p0) / 60).rounded(.up))
+        restant = m < 2 ? "Encore une minute environ" : m < 90 ? "Encore \(m) minutes environ" : "Encore \(m / 60) h \(m % 60 / 10 * 10) environ"
+    }
+
     // MARK: Création et envoi
 
     func creer() {
         guard peutCreer else { return }
         phase = .creation(.donnees, 0)
-        let n = nom.trimmingCharacters(in: .whitespaces), z = zone, t = theme, o = options, f = fabrique
+        let n = nom.trimmingCharacters(in: .whitespaces), z = zone, t = theme, o = options, f = fabrique, g = grande, r = region
+        chrono = nil; restant = nil
+        // Une grande carte peut durer des heures : le Mac ne doit pas s'endormir.
+        let eveil = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Création d'une carte")
         travail = Task {
+            defer { ProcessInfo.processInfo.endActivity(eveil); actualiserRegion() }
             do {
-                let c = try await f.creer(nom: n, zone: z, theme: t, options: o) { e, p in
+                let suivi: @Sendable (Etape, Double) -> Void = { e, p in
                     Task { @MainActor [weak self] in
                         guard let self, case .creation(let avant, let q) = self.phase else { return }
-                        if e.rawValue > avant.rawValue || (e == avant && p > q) { self.phase = .creation(e, p) }
+                        if e.rawValue > avant.rawValue || (e == avant && p > q) { self.phase = .creation(e, p); self.estimer("\(e)", p) }
                     }
                 }
+                let c = if let r { try await g.creer(nom: n, region: r, theme: t, options: o, avancement: suivi) }
+                    else { try await f.creer(nom: n, zone: z, theme: t, options: o, avancement: suivi) }
                 phase = .prete(c)
             } catch is CancellationError { phase = .reglage }
             catch let e as URLError where e.code == .cancelled { phase = .reglage }
@@ -94,17 +156,38 @@ final class Modele: ObservableObject {
     func envoyer() {
         guard peutEnvoyer, case .prete(let c) = phase else { return }
         phase = .envoi(c, 0)
+        chrono = nil; restant = nil
+        let eveil = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Envoi à la montre")
         let m = montre
         travail = Task {
+            defer { ProcessInfo.processInfo.endActivity(eveil) }
+            await attendreLiaison()
             do {
                 try await m.envoyer(c) { p in
-                    Task { @MainActor [weak self] in if case .envoi = self?.phase { self?.phase = .envoi(c, p) } }
+                    Task { @MainActor [weak self] in if case .envoi = self?.phase { self?.phase = .envoi(c, p); self?.estimer("envoi", p) } }
                 }
                 phase = .envoyee(c)
             } catch {
                 phase = .prete(c)
                 alerte = error.localizedDescription
             }
+            await actualiserMontre()
+        }
+    }
+
+    /// Polar n'accepte que ses propres fichiers : on copie une carte téléchargée depuis Polar Flow.
+    func envoyerPolar(_ f: URL) {
+        guard !occupe, etatMontre?.marque == .polar else { return }
+        let avant = phase, n = f.lastPathComponent, m = montre
+        phase = .envoiPolar(n, 0); chrono = nil; restant = nil
+        travail = Task {
+            await attendreLiaison()
+            do {
+                try await m.envoyerPolar(f) { p in
+                    Task { @MainActor [weak self] in if case .envoiPolar = self?.phase { self?.phase = .envoiPolar(n, p); self?.estimer("polar", p) } }
+                }
+            } catch { alerte = error.localizedDescription }
+            phase = avant
             await actualiserMontre()
         }
     }
@@ -126,7 +209,7 @@ final class Modele: ObservableObject {
 
     func actualiserMontre() async {
         // Un seul accès USB à la fois.
-        if case .envoi = phase { return }
+        switch phase { case .envoi, .envoiPolar: return; default: break }
         guard !lecture else { return }
         lecture = true
         defer { lecture = false }
@@ -156,7 +239,7 @@ final class Modele: ObservableObject {
         zone = Zone(ouest: c.longitude - dLon, sud: c.latitude - dLat, est: c.longitude + dLon, nord: c.latitude + dLat)
         if let n = m.placemark.locality ?? m.name { nom = n }
         recherche = ""; resultats = []
-        cadrer?(zone)
+        if etendue != .zone { let n = nom; etendue = .zone; nom = n } else { cadrer?(zone) }
     }
 
     /// Ramène le cadre au milieu de ce qui est affiché.

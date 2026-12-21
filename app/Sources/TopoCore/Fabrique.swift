@@ -1,10 +1,11 @@
 import Foundation
 
 public enum Etape: Int, CaseIterable, Sendable {
-    case donnees, relief, fabrication
+    case donnees, decoupe, relief, fabrication
     public var titre: String {
         switch self {
         case .donnees: "Téléchargement de la carte"
+        case .decoupe: "Découpage en morceaux"
         case .relief: "Calcul du relief"
         case .fabrication: "Fabrication pour la montre"
         }
@@ -16,6 +17,9 @@ public struct CarteFaite: Equatable, Sendable {
     public let nom: String
     public let nomMontre: String
     public let octets: Int64
+    public init(fichier: URL, nom: String, nomMontre: String, octets: Int64) {
+        self.fichier = fichier; self.nom = nom; self.nomMontre = nomMontre; self.octets = octets
+    }
 }
 
 /// Lance un programme et lit sa sortie ligne par ligne.
@@ -42,6 +46,8 @@ public struct Fabrique: Sendable {
         self.travail = travail.absoluteURL.standardizedFileURL
     }
 
+    static let mer = "multipolygon,extend-sea-sectors,close-gaps=6000,floodblocker"
+
     /// « Forêt de Boucheville » -> « Foret_de_Boucheville »
     public static func nomFichier(_ nom: String) -> String {
         let plat = nom.folding(options: [.diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
@@ -66,8 +72,7 @@ public struct Fabrique: Sendable {
         var courbes = (noeuds: "", chemins: "")
         if options.courbes {
             let relief = try await Relief.charger(zone) { avancement(.relief, $0 * 0.8) }
-            let c = relief.courbes(tous: options.equidistance, zone: zone)
-            courbes = (c.noeuds, c.chemins)
+            courbes = Courbe.xml(relief.courbes(tous: options.equidistance, zone: zone))
         }
         try Task.checkCancellation()
 
@@ -86,6 +91,7 @@ public struct Fabrique: Sendable {
         let r = try await lancer(ressources.appendingPathComponent("java/bin/java"), [
             "-Xmx2g", "-Djava.awt.headless=true", "-jar", ressources.appendingPathComponent("mkgmap/mkgmap.jar").path,
             "--gmapsupp", "--latin1", "--lower-case", "--route", "--index", "--order-by-decreasing-area",
+            "--generate-sea=\(Self.mer)",
             "--family-id=\(famille)", "--product-id=1", "--family-name=\(titre)", "--series-name=\(titre)", "--area-name=\(titre)",
             "--mapname=\(numero)", "--description=\(titre)", "--draw-priority=28",
             "--copyright-message=OpenStreetMap contributors", "--name-tag-list=name:fr,name",

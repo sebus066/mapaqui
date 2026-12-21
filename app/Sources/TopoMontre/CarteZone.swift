@@ -48,6 +48,10 @@ struct CarteZone: NSViewRepresentable {
         k.cadre?.actif = !modele.occupe
         k.cadre?.alerte = modele.tropGrande
         k.cadre?.zone = modele.zone
+        if k.region != modele.region {
+            k.region = modele.region
+            k.cadre?.anneaux = modele.region?.contours.map { $0.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) } } ?? []
+        }
         if !k.cadree, v.bounds.width > 0 {
             k.cadree = true
             v.montrer(modele.zone, anime: false)
@@ -61,6 +65,7 @@ struct CarteZone: NSViewRepresentable {
         weak var cadre: Cadre?
         weak var carte: MKMapView?
         var fond: Modele.Fond?
+        var region: Region?
         var cadree = false
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { cadre?.needsDisplay = true }
     }
@@ -78,6 +83,8 @@ final class Cadre: NSView {
     private unowned let carte: MKMapView
     var changement: ((Zone) -> Void)?
     var zone = Zone(ouest: 0, sud: 0, est: 1, nord: 1) { didSet { if zone != oldValue { needsDisplay = true } } }
+    /// Contours d'une région : remplacent le cadre quand il y en a.
+    var anneaux: [[CLLocationCoordinate2D]] = [] { didSet { needsDisplay = true } }
     var actif = true { didSet { if actif != oldValue { needsDisplay = true } } }
     var alerte = false { didSet { if alerte != oldValue { needsDisplay = true } } }
 
@@ -85,7 +92,7 @@ final class Cadre: NSView {
     private var prise: Prise?
     private var depart = (souris: NSPoint.zero, cadre: NSRect.zero)
 
-    init(carte: MKMapView) { self.carte = carte; super.init(frame: .zero) }
+    init(carte: MKMapView) { self.carte = carte; super.init(frame: .zero); clipsToBounds = true }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -98,7 +105,7 @@ final class Cadre: NSView {
     }
 
     private func prise(en p: NSPoint) -> Prise? {
-        guard actif else { return nil }
+        guard actif, anneaux.isEmpty else { return nil }
         let r = rect
         for g in [true, false] { for h in [true, false] {
             if hypot(p.x - (g ? r.minX : r.maxX), p.y - (h ? r.minY : r.maxY)) < 16 { return .coin(gauche: g, haut: h) }
@@ -138,6 +145,20 @@ final class Cadre: NSView {
     override func mouseUp(with event: NSEvent) { prise = nil; NSCursor.pop() }
 
     override func draw(_ dirty: NSRect) {
+        if !anneaux.isEmpty {
+            let forme = NSBezierPath()
+            for a in anneaux where a.count > 2 {
+                forme.move(to: carte.convert(a[0], toPointTo: self))
+                for c in a.dropFirst() { forme.line(to: carte.convert(c, toPointTo: self)) }
+                forme.close()
+            }
+            let voile = NSBezierPath(rect: bounds); voile.append(forme); voile.windingRule = .evenOdd
+            NSColor.black.withAlphaComponent(0.28).setFill(); voile.fill()
+            forme.lineJoinStyle = .round
+            forme.lineWidth = 5; NSColor.white.withAlphaComponent(0.9).setStroke(); forme.stroke()
+            forme.lineWidth = 2.5; NSColor.controlAccentColor.setStroke(); forme.stroke()
+            return
+        }
         let r = rect, teinte: NSColor = alerte ? .systemRed : .controlAccentColor
         let voile = NSBezierPath(rect: bounds)
         voile.append(NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6))

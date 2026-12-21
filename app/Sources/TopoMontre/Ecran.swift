@@ -19,7 +19,7 @@ struct Ecran: View {
                     Spacer(minLength: 0)
                     Button { m.cadreIci() } label: { Label("Cadre ici", systemImage: "viewfinder") }
                         .help("Placer la zone au milieu de la carte affichée").disabled(m.occupe)
-                        .buttonStyle(Pastille())
+                        .buttonStyle(Pastille()).opacity(m.region == nil ? 1 : 0).disabled(m.region != nil)
                     Picker("Fond", selection: $m.fond) { ForEach(Modele.Fond.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                         .padding(5).background(.thickMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -85,9 +85,9 @@ struct EtiquetteZone: View {
     var body: some View {
         HStack(spacing: 8) {
             if m.tropGrande { Image(systemName: "exclamationmark.triangle.fill") }
-            Text(m.tropGrande
+            Text(m.region.map { $0.nom } ?? (m.tropGrande
                  ? "Zone trop grande : \(Int(m.zone.surfaceKm2)) km², \(Int(Zone.surfaceMax)) km² au maximum"
-                 : "\(nombre(m.zone.largeurKm)) × \(nombre(m.zone.hauteurKm)) km  ·  \(Int(m.zone.surfaceKm2)) km²")
+                 : "\(nombre(m.zone.largeurKm)) × \(nombre(m.zone.hauteurKm)) km  ·  \(Int(m.zone.surfaceKm2)) km²"))
                 .monospacedDigit()
         }
         .font(.callout.weight(.semibold)).foregroundStyle(m.tropGrande ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
