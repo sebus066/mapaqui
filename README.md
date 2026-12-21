@@ -1,4 +1,4 @@
-<p align="center"><img src="app/icone.png" width="200" alt="Logo de Mapaqui : une montre avec une carte aux courbes dorées et un repère rouge"></p>
+<p align="center"><img src="app/icone.png" width="260" alt="Logo de Mapaqui : une montre outdoor posée sur une carte du Canigó"></p>
 
 <h1 align="center">Mapaqui</h1>
 
