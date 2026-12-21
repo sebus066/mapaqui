@@ -1,4 +1,9 @@
-# Topo Montre
+<p align="center"><img src="app/icone.png" width="200" alt="Logo de Mapaqui : une montre rouge sur fond or, avec une carte et un repère"></p>
+
+<h1 align="center">Mapaqui</h1>
+
+<p align="center"><strong>« La carte d'ici », en catalan.</strong><br>
+Des cartes du monde entier pour ta montre Garmin et ton GPS vélo.</p>
 
 Application Mac qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
 
@@ -32,12 +37,12 @@ brew install openjdk libmtp libusb
 ./app/construire.sh
 ```
 
-L'application se trouve ensuite dans `app/dist/Topo Montre.app`. Elle est autonome : Java, mkgmap et la liaison USB sont inclus.
+L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome : Java, mkgmap et la liaison USB sont inclus.
 
 ## Organisation
 
 - `app/Sources/TopoCore` : téléchargement, relief, thèmes, fabrication, dialogue avec la montre.
-- `app/Sources/TopoMontre` : interface SwiftUI.
+- `app/Sources/Mapaqui` : interface SwiftUI.
 - `app/Sources/montre-mtp` : programme USB séparé (libmtp). N'écrase jamais un fichier et refuse de toucher aux fonds Garmin.
 - `app/Donnees` : catalogue mondial et contours simplifiés (Geofabrik), produit par `app/catalogue.swift`.
 - `app/Sources/topo-cli` : fabrication en ligne de commande, pour les essais. `TOPO_GARDER=1` conserve les fichiers intermédiaires.

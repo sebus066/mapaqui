@@ -1,11 +1,11 @@
 import SwiftUI
 
 @main
-struct TopoMontreApp: App {
+struct MapaquiApp: App {
     @StateObject private var modele = Modele()
 
     var body: some Scene {
-        Window("Topo Montre", id: "principale") {
+        Window("Mapaqui", id: "principale") {
             Ecran()
                 .environmentObject(modele)
                 .frame(minWidth: 980, minHeight: 680)

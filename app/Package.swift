@@ -5,11 +5,11 @@ let mtp = "/opt/homebrew/opt/libmtp"
 let usb = "/opt/homebrew/opt/libusb"
 
 let package = Package(
-    name: "TopoMontre",
+    name: "Mapaqui",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "TopoCore"),
-        .executableTarget(name: "TopoMontre", dependencies: ["TopoCore"]),
+        .executableTarget(name: "Mapaqui", dependencies: ["TopoCore"]),
         .executableTarget(name: "topo-cli", dependencies: ["TopoCore"]),
         // Programme séparé : si la liaison USB plante, l'application reste ouverte.
         .executableTarget(

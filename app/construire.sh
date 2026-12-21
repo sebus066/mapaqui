@@ -1,17 +1,17 @@
 #!/bin/zsh
-# Construit « Topo Montre.app » dans app/dist, avec tout ce qu'il faut à l'intérieur.
+# Construit « Mapaqui.app » dans app/dist, avec tout ce qu'il faut à l'intérieur.
 set -e
 cd "${0:A:h}"
 swift build -c release 2>&1 | { grep -vE '^\[|built for newer' || true }
 # TOPO_ESSAI=1 : construit une copie séparée, sans remplacer l'application en service.
-N="Topo Montre"; I="fr.local.topomontre"
-[[ -n "$TOPO_ESSAI" ]] && N="Topo Montre Essai" I="fr.local.topomontre.essai"
+N="Mapaqui"; I="fr.local.mapaqui"
+[[ -n "$TOPO_ESSAI" ]] && N="Mapaqui Essai" I="fr.local.mapaqui.essai"
 A="dist/$N.app/Contents"
 rm -rf "dist/$N.app"; mkdir -p $A/MacOS $A/Resources
-cp .build/release/TopoMontre .build/release/montre-mtp $A/MacOS/
+cp .build/release/Mapaqui .build/release/montre-mtp $A/MacOS/
 cp -R Ressources/ $A/Resources/
 cp Donnees/regions.json $A/Resources/
-if [[ ! -f .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
+if [[ icone.swift -nt .build/icone.icns ]]; then swift icone.swift .build/icone.iconset && iconutil -c icns -o .build/icone.icns .build/icone.iconset; fi
 cp .build/icone.icns $A/Resources/icone.icns
 cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -19,10 +19,10 @@ cat > $A/Info.plist <<P
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>$I</string>
 <key>CFBundleName</key><string>$N</string>
-<key>CFBundleExecutable</key><string>TopoMontre</string>
+<key>CFBundleExecutable</key><string>Mapaqui</string>
 <key>CFBundleIconFile</key><string>icone</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleDevelopmentRegion</key><string>fr</string>
 <key>CFBundleLocalizations</key><array><string>fr</string></array>

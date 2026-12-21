@@ -43,8 +43,8 @@ struct GestionCartes: View {
         let noms = selection.count > 1 ? selection.map(\.titre).joined(separator: ", ") + ". " : ""
         let ailleurs = selection.contains { !$0.creeeIci }
         return noms + "Cette suppression est définitive. " + (ailleurs
-            ? "Topo Montre ne peut pas recréer les cartes venues d'ailleurs : enregistre-les d'abord sur le Mac si tu veux les garder."
-            : "Tu pourras recréer ces cartes avec Topo Montre.")
+            ? "Mapaqui ne peut pas recréer les cartes venues d'ailleurs : enregistre-les d'abord sur le Mac si tu veux les garder."
+            : "Tu pourras recréer ces cartes avec Mapaqui.")
     }
 
     private func entete(_ e: EtatMontre) -> some View {
@@ -91,7 +91,7 @@ struct GestionCartes: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.titre).lineLimit(1).truncationMode(.middle)
-                Text(c.creeeIci ? "Créée avec Topo Montre" : c.fichier).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(c.creeeIci ? "Créée avec Mapaqui" : c.fichier).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
             Text(taille(c.octets)).monospacedDigit().foregroundStyle(.secondary)

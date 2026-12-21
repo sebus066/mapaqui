@@ -55,8 +55,7 @@ final class Modele: ObservableObject {
     init() {
         let env = ProcessInfo.processInfo.environment
         let res = env["TOPO_RESSOURCES"].map { URL(fileURLWithPath: $0) } ?? Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")
-        dossier = URL.applicationSupportDirectory.appendingPathComponent("TopoMontre")
-        try? FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
+        dossier = Rangement.dossier()
         fabrique = Fabrique(ressources: res, travail: dossier)
         grande = GrandeCarte(ressources: res, travail: dossier)
         regions = Region.toutes(res)
@@ -95,7 +94,7 @@ final class Modele: ObservableObject {
 
     // Les choix d'affichage sont retrouvés à la prochaine ouverture.
     private static func optionsGardees() -> Options {
-        UserDefaults.standard.data(forKey: "options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
+        Rangement.reglage("options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
     }
     private func garderOptions() {
         var o = options

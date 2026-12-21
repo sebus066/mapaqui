@@ -7,20 +7,51 @@ for (n, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64)
     NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
     let t = NSAffineTransform(); t.scale(by: CGFloat(px) / 1024); t.concat()
     func c(_ h: Int) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
+    let or = c(0xFCDD09), rouge = c(0xDA121A), nuit = c(0x14181F), blanc = NSColor.white
+    let centre = NSPoint(x: 512, y: 512)
+    func disque(_ r: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn: NSRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r)) }
+
+    // Fond or, montre et bracelet rouges.
     let f = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185)
-    NSGradient(starting: c(0x2E7D5B), ending: c(0x123F33))!.draw(in: f, angle: -90)
-    let e = NSRect(x: 222, y: 222, width: 580, height: 580)
-    c(0x0C1512).setFill(); NSBezierPath(ovalIn: e.insetBy(dx: -34, dy: -34)).fill()
-    let ecran = NSBezierPath(ovalIn: e); c(0xFBF8EF).setFill(); ecran.fill()
-    ecran.addClip()
-    for i in 0..<7 {
-        let k = CGFloat(i) * 62 + 36
-        let p = NSBezierPath(ovalIn: NSRect(x: 440 - k * 1.15, y: 560 - k * 0.85, width: k * 2.3, height: k * 1.7))
-        p.lineWidth = i % 3 == 2 ? 15 : 8; c(i % 3 == 2 ? 0xB07A3E : 0xD9B48A).setStroke(); p.stroke()
+    NSGradient(starting: c(0xFFE23A), ending: c(0xF5BE00))!.draw(in: f, angle: -90)
+    NSGraphicsContext.saveGraphicsState(); f.addClip()
+    let bracelet = NSBezierPath()
+    bracelet.move(to: NSPoint(x: 366, y: 80)); bracelet.line(to: NSPoint(x: 658, y: 80)); bracelet.line(to: NSPoint(x: 700, y: 512))
+    bracelet.line(to: NSPoint(x: 658, y: 944)); bracelet.line(to: NSPoint(x: 366, y: 944)); bracelet.line(to: NSPoint(x: 324, y: 512)); bracelet.close()
+    c(0xB80F18).setFill(); bracelet.fill()
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Boîtier et couronne.
+    c(0xFBD21A).setFill(); disque(326).fill()
+    rouge.setFill(); NSBezierPath(roundedRect: NSRect(x: 780, y: 468, width: 66, height: 88), xRadius: 20, yRadius: 20).fill()
+    disque(302).fill()
+    nuit.setFill(); disque(266).fill()
+
+    // La carte : courbes de niveau d'une montagne.
+    NSGraphicsContext.saveGraphicsState(); disque(266).addClip()
+    let sommet = NSPoint(x: 560, y: 560)
+    for i in 1...7 {
+        let r = CGFloat(i) * 62 - 6, p = NSBezierPath()
+        for a in stride(from: 0.0, to: 360.0, by: 2) {
+            let t = CGFloat(a) * .pi / 180, k = CGFloat(i) / 7
+            let l = r * (1 + 0.13 * sin(2 * t + 0.6) + 0.07 * k * cos(3 * t - 0.9) + 0.02 * sin(5 * t + 2 * k))
+            let q = NSPoint(x: sommet.x + l * cos(t) * 1.05 - CGFloat(i) * 6, y: sommet.y + l * sin(t) - CGFloat(i) * 7)
+            a == 0 ? p.move(to: q) : p.line(to: q)
+        }
+        p.close(); p.lineJoinStyle = .round; p.lineWidth = i % 3 == 0 ? 15 : 9
+        or.withAlphaComponent(i % 3 == 0 ? 0.95 : 0.55).setStroke(); p.stroke()
     }
-    let s = NSBezierPath(); s.move(to: NSPoint(x: 250, y: 330)); s.curve(to: NSPoint(x: 440, y: 560), controlPoint1: NSPoint(x: 480, y: 300), controlPoint2: NSPoint(x: 300, y: 500))
-    s.curve(to: NSPoint(x: 760, y: 640), controlPoint1: NSPoint(x: 580, y: 620), controlPoint2: NSPoint(x: 620, y: 480))
-    s.lineWidth = 34; s.lineCapStyle = .round; s.setLineDash([62, 52], count: 2, phase: 0); c(0xD3221F).setStroke(); s.stroke()
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Le repère « aquí ».
+    let pointe = NSPoint(x: 512, y: 372), tete = NSPoint(x: 512, y: 566), rayon: CGFloat = 104
+    let angle: CGFloat = 28 // tangentes droites jusqu'à la pointe
+    let repere = NSBezierPath(); repere.move(to: pointe)
+    repere.appendArc(withCenter: tete, radius: rayon, startAngle: 180 + angle, endAngle: 360 - angle, clockwise: true); repere.close()
+    repere.lineJoinStyle = .round
+    repere.lineWidth = 44; nuit.setStroke(); repere.stroke()
+    rouge.setFill(); repere.fill(); repere.lineWidth = 8; rouge.setStroke(); repere.stroke()
+    blanc.setFill(); NSBezierPath(ovalIn: NSRect(x: tete.x - 42, y: tete.y - 42, width: 84, height: 84)).fill()
     NSGraphicsContext.restoreGraphicsState()
     try! r.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(d)/icon_\(n).png"))
 }
