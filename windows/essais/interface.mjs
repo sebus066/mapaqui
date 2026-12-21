@@ -21,7 +21,11 @@ if (!nav) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = New-Object Drawing.Bitmap 1920, 1080; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('${sortie}\\bureau.png')`));
   app.kill(); throw new Error("la fenêtre ne s'est pas ouverte");
 }
-const p = nav.contexts()[0].pages()[0];
+// Le port répond parfois avant que la page existe.
+let p;
+for (let i = 0; !p && i < 60; i++) { p = nav.contexts()[0]?.pages()[0]; if (!p) await new Promise(r => setTimeout(r, 500)); }
+assert(p, "la fenêtre est ouverte, mais sans page");
+await p.waitForLoadState();
 const erreurs = [];
 p.on('console', m => m.type() === 'error' && erreurs.push(m.text())); p.on('pageerror', e => erreurs.push(String(e)));
 let n = 0;
