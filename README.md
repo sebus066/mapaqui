@@ -1,4 +1,4 @@
-<p align="center"><img src="app/icone.png" width="200" alt="Logo de Mapaqui : une montre rouge sur fond or, avec une carte et un repère"></p>
+<p align="center"><img src="app/icone.png" width="200" alt="Logo de Mapaqui : une montre avec une carte aux courbes dorées et un repère rouge"></p>
 
 <h1 align="center">Mapaqui</h1>
 

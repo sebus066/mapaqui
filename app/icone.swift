@@ -7,23 +7,23 @@ for (n, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64)
     NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
     let t = NSAffineTransform(); t.scale(by: CGFloat(px) / 1024); t.concat()
     func c(_ h: Int) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
-    let or = c(0xFCDD09), rouge = c(0xDA121A), nuit = c(0x14181F), blanc = NSColor.white
+    let or = c(0xFCDD09), rouge = c(0xDA121A), nuit = c(0x0F151D), blanc = NSColor.white
     let centre = NSPoint(x: 512, y: 512)
     func disque(_ r: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn: NSRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r)) }
 
-    // Fond or, montre et bracelet rouges.
+    // Fond bleu nuit, montre claire ; l'or et le rouge en petites touches.
     let f = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185)
-    NSGradient(starting: c(0xFFE23A), ending: c(0xF5BE00))!.draw(in: f, angle: -90)
+    NSGradient(starting: c(0x2B3A4D), ending: c(0x131C28))!.draw(in: f, angle: -90)
     NSGraphicsContext.saveGraphicsState(); f.addClip()
     let bracelet = NSBezierPath()
     bracelet.move(to: NSPoint(x: 366, y: 80)); bracelet.line(to: NSPoint(x: 658, y: 80)); bracelet.line(to: NSPoint(x: 700, y: 512))
     bracelet.line(to: NSPoint(x: 658, y: 944)); bracelet.line(to: NSPoint(x: 366, y: 944)); bracelet.line(to: NSPoint(x: 324, y: 512)); bracelet.close()
-    c(0xB80F18).setFill(); bracelet.fill()
+    c(0x43546A).setFill(); bracelet.fill()
     NSGraphicsContext.restoreGraphicsState()
 
     // Boîtier et couronne.
-    c(0xFBD21A).setFill(); disque(326).fill()
-    rouge.setFill(); NSBezierPath(roundedRect: NSRect(x: 780, y: 468, width: 66, height: 88), xRadius: 20, yRadius: 20).fill()
+    c(0x1E2A39).setFill(); disque(326).fill()
+    c(0xF4F1EA).setFill(); NSBezierPath(roundedRect: NSRect(x: 780, y: 468, width: 66, height: 88), xRadius: 20, yRadius: 20).fill()
     disque(302).fill()
     nuit.setFill(); disque(266).fill()
 
