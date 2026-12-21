@@ -24,7 +24,7 @@ pub fn ouvrir() -> Res<Option<Box<dyn Mtp>>> {
         if g.GetDevices(ids.as_mut_ptr(), &mut n).is_err() { return Ok(None) }
         let ids: Vec<String> = ids.into_iter().take(n as usize).filter(|p| !p.is_null()).map(|p| lire_et_liberer(p)).collect();
         let Some((id, marque)) = ids.into_iter().find_map(|i| marque(&i).map(|m| (i, m))) else { return Ok(None) };
-        Appareil::ouvrir(&id, marque).map(|a| Some(Box::new(a) as Box<dyn Mtp>)).map_err(|_| texte("occupee"))
+        Appareil::ouvrir(&id, marque).map(|a| Some(Box::new(a) as Box<dyn Mtp>)).map_err(|e| { if cfg!(feature = "essai-wpd") { eprintln!("ouverture : {e:?}") } texte("occupee") })
     }
 }
 
@@ -64,6 +64,7 @@ impl Appareil {
         // Premier stockage qui contient un dossier GARMIN ; Polar range ses cartes à la racine du stockage.
         for id in a.enfants("DEVICE")? {
             let i = a.infos(&id)?;
+            if cfg!(feature = "essai-wpd") { eprintln!("{id} : {} {:?} {:?}, contient {:?}", i.nom, i.genre, i.categorie, a.enfants(&id)) }
             if i.genre != WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT || i.categorie != WPD_FUNCTIONAL_CATEGORY_STORAGE { continue }
             let d = if marque == Marque::Polar { Some(id.clone()) } else {
                 let mut trouve = None;

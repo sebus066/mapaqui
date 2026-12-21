@@ -2,7 +2,7 @@
 //   node interface.mjs <mapaqui.exe> <dossier de captures>
 // Le faux Edge est un disque monté par l'essai ; TOPO_DONNEES et TOPO_FICHIER viennent de l'environnement.
 import { chromium } from 'playwright-core';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import assert from 'assert';
 import fs from 'fs';
 
@@ -13,7 +13,14 @@ let fini = false;
 app.on('exit', c => { fini = true; console.log('application fermée, code', c); });
 let nav;
 for (let i = 0; !nav && i < 60; i++) { await new Promise(r => setTimeout(r, 1000)); nav = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null); }
-assert(nav, "la fenêtre ne s'est pas ouverte");
+if (!nav) {
+  // De quoi comprendre : programmes en cours, port, image du bureau
+  const ps = c => spawnSync('pwsh', ['-NoProfile', '-Command', c], { encoding: 'utf8' }).stdout;
+  console.log('fermée :', fini, ps(`Get-CimInstance Win32_Process | Where-Object Name -match 'mapaqui|webview' | Format-List ProcessId, Name, CommandLine; Get-NetTCPConnection -LocalPort 9222 -ErrorAction Ignore | Format-List`));
+  console.log(ps(`Get-Process mapaqui -ErrorAction Ignore | Format-List MainWindowTitle, Responding
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = New-Object Drawing.Bitmap 1920, 1080; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save('${sortie}\\bureau.png')`));
+  app.kill(); throw new Error("la fenêtre ne s'est pas ouverte");
+}
 const p = nav.contexts()[0].pages()[0];
 const erreurs = [];
 p.on('console', m => m.type() === 'error' && erreurs.push(m.text())); p.on('pageerror', e => erreurs.push(String(e)));
