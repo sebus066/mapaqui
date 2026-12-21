@@ -1,10 +1,14 @@
-<h1 align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="app/logo-sombre.png">
-  <img src="app/logo-clair.png" width="560" alt="Mapaqui">
-</picture></h1>
+<p align="center"><img src="app/banniere.png" alt="Mapaqui. La carte d'ici, à ton poignet. Cartes topo du monde entier pour montres Garmin et GPS vélo."></p>
 
-<p align="center"><strong>« La carte d'ici », en catalan.</strong><br>
-Des cartes du monde entier pour ta montre Garmin et ton GPS vélo.</p>
+<p align="center">
+<a href="https://github.com/sebus066/mapaqui/releases/latest"><strong>Télécharger</strong></a> &nbsp;·&nbsp;
+<a href="notice/Mapaqui-notice.pdf"><strong>Notice en PDF</strong></a> &nbsp;·&nbsp;
+<a href="#appareils"><strong>Appareils</strong></a>
+</p>
+
+# Mapaqui
+
+*Mapa* + *aquí* : « la carte d'ici », en catalan.
 
 Application Mac qui crée des cartes topographiques OpenStreetMap, les copie par USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil.
 
@@ -13,6 +17,22 @@ Deux étendues, partout dans le monde : une zone libre (jusqu'à 600 km²), ou u
 Dans les pays qui n'utilisent pas l'alphabet latin, les noms sont affichés en français, sinon en anglais.
 
 Le contenu de la carte se choisit case par case : 26 éléments (sentiers, randonnées et itinéraires vélo balisés, noms des rues, bâtiments, eau, refuges, commerces…), plus les courbes de niveau. Quatre sélections toutes faites : Essentiel, Rando, Vélo, Tout. Les choix sont gardés d'une ouverture à l'autre.
+
+![Une zone libre autour de Saint-Paul-de-Fenouillet](notice/images/zone.png)
+
+| Un pays entier ou une région | Les cartes de l'appareil |
+| --- | --- |
+| ![La France entière sélectionnée](notice/images/pays.png) | ![Liste des cartes, avec les fonds Garmin protégés](notice/images/gerer.png) |
+
+*Captures faites avec un appareil simulé.*
+
+## Installer
+
+1. Télécharge le fichier `.dmg` depuis la page [Releases](https://github.com/sebus066/mapaqui/releases/latest). Il faut un Mac avec une puce Apple et macOS 26.
+2. Glisse Mapaqui dans le dossier Applications et ouvre-le.
+3. L'app n'est pas vérifiée par Apple, donc macOS la bloque la première fois. Va dans Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
+
+La suite est expliquée pas à pas dans la [notice](notice/Mapaqui-notice.pdf).
 
 ## Appareils
 
@@ -45,6 +65,9 @@ L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome :
 - `app/Sources/TopoCore` : téléchargement, relief, thèmes, fabrication, dialogue avec la montre.
 - `app/Sources/Mapaqui` : interface SwiftUI.
 - `app/Sources/montre-mtp` : programme USB séparé (libmtp). N'écrase jamais un fichier et refuse de toucher aux fonds Garmin.
+- `notice` : notice d'utilisation, produite par `notice/construire.sh`.
+- `app/logo.swift` : dessine l'icône, le logo et la bannière à partir du relief réel du Canigó.
+- `app/paquet.sh` : fabrique le `.dmg` à distribuer.
 - `app/Donnees` : catalogue mondial et contours simplifiés (Geofabrik), produit par `app/catalogue.swift`.
 - `app/Sources/topo-cli` : fabrication en ligne de commande, pour les essais. `TOPO_GARDER=1` conserve les fichiers intermédiaires.
 - `TOPO_ESSAI=1 ./app/construire.sh` construit une copie séparée ; `TOPO_VOLUMES=<dossier>` y remplace `/Volumes` par une fausse montre.

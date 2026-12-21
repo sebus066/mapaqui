@@ -183,7 +183,7 @@ private struct BlocAction: View {
                 avancement("Envoi \(m.appareil.a)", "Ne débranche pas le câble" + (m.restant.map { "  ·  \($0)" } ?? ""), p)
             case .envoyee:
                 note("checkmark.circle.fill", .green, "Carte copiée sur \(m.appareil.nom)", "Débranche l'appareil, puis active la carte dans ses réglages de carte."
-                     + (m.autresCartes.isEmpty ? "" : " Désactive \(m.autresCartes.map(\.titre).prefix(1).joined()) au même endroit si elle la recouvre."))
+                     + (m.autresCartes.isEmpty ? "" : " Si elle s'affiche mal, désactive les autres cartes de la même zone."))
                 bouton("Créer une autre carte", "plus", actif: true) { m.recommencer() }
             case .erreur(let s):
                 note("exclamationmark.triangle.fill", .orange, "La carte n'a pas été créée", s)

@@ -1,0 +1,11 @@
+Mapaqui utilise ou contient :
+
+- mkgmap r4924 (GPL v2) et splitter r654 (GPL v2), non modifiés : https://www.mkgmap.org.uk/download/
+  Sources : https://svn.mkgmap.org.uk/mkgmap/
+- OpenJDK 27 (GPL v2 avec exception Classpath) : https://openjdk.org
+- libmtp (LGPL v2.1) : https://github.com/libmtp/libmtp
+- libusb (LGPL v2.1) : https://github.com/libusb/libusb
+- Données © les contributeurs d'OpenStreetMap (ODbL), extraits et contours Geofabrik.
+- Relief : Terrain Tiles (Mapzen, Tilezen et leurs sources).
+
+Le code de Mapaqui et de quoi le recompiler : https://github.com/sebus066/mapaqui

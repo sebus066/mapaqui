@@ -9,7 +9,9 @@ N="Mapaqui"; I="fr.local.mapaqui"
 A="dist/$N.app/Contents"
 rm -rf "dist/$N.app"; mkdir -p $A/MacOS $A/Resources
 cp .build/release/Mapaqui .build/release/montre-mtp $A/MacOS/
+strip -S -x $A/MacOS/* # sans les chemins de la machine qui compile
 cp -R Ressources/ $A/Resources/
+cp LICENCES.txt $A/Resources/
 cp Donnees/regions.json $A/Resources/
 if [[ ! -f .build/icone.icns || icone.png -nt .build/icone.icns ]]; then
   rm -rf .build/icone.iconset; mkdir -p .build/icone.iconset

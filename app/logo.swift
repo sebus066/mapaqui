@@ -1,6 +1,6 @@
 import AppKit
 // Dessine le logo : relief réel du Canigó (Terrain Tiles) et montre outdoor. swiftc -O logo.swift && ./logo <dossier des tuiles> icone.png
-// Écrit aussi logo-clair.png et logo-sombre.png : le logo avec le nom, pour fond clair et fond sombre.
+// Écrit aussi logo-clair.png et logo-sombre.png : le logo avec le nom ; et banniere.png.
 let dossier = CommandLine.arguments[1], sortie = CommandLine.arguments[2]
 let zoom = 13, cote = 6, n = cote * 256
 let lat = 42.5190, lon = 2.4567, monde = Double(1 << zoom)
@@ -39,22 +39,23 @@ func h(_ x: Double, _ y: Double) -> Double {
 }
 
 // Carte : couleur, ombrage et courbes calculés pixel par pixel.
-let T = 2048, pxl = 0.5 // pixels d'altitude par pixel d'image
+let T = 2048
 typealias RVB = SIMD3<Double>
 func rvb(_ v: Int) -> RVB { RVB(Double(v >> 16 & 255), Double(v >> 8 & 255), Double(v & 255)) / 255 }
-func carte(vive: Bool) -> CGImage {
+/// `L`×`H` pixels, sommet placé en (`u`, `v`), `pxl` pixels d'altitude par pixel d'image.
+func carte(vive: Bool, L: Int = T, H: Int = T, u: Double = 1024, v: Double = 1024, pxl: Double = 0.5) -> CGImage {
     let teintes: [(Double, RVB)] = vive
         ? [(900, rvb(0x3F8F4F)), (1700, rvb(0x6DB25A)), (2050, rvb(0xA9CC78)), (2300, rvb(0xE2D492)), (2500, rvb(0xE3BD8A)), (2800, rvb(0xF7EFE6))]
         : [(500, rvb(0x16303A)), (1200, rvb(0x21454C)), (1900, rvb(0x3A616A)), (2400, rvb(0x6C8E96)), (2800, rvb(0xB9CCD0))]
-    var o = [UInt8](repeating: 255, count: T * T * 4)
+    var o = [UInt8](repeating: 255, count: L * H * 4)
     let m = 40075016.0 * cos(lat * .pi / 180) / monde / 256
     o.withUnsafeMutableBufferPointer { b in
         nonisolated(unsafe) let b = b
-        DispatchQueue.concurrentPerform(iterations: T) { j in for i in 0..<T {
-            let x = Double(sx) + (Double(i) - Double(T) / 2) * pxl, y = Double(sy) + (Double(j) - Double(T) / 2) * pxl
+        DispatchQueue.concurrentPerform(iterations: H) { j in for i in 0..<L {
+            let x = Double(sx) + (Double(i) - u) * pxl, y = Double(sy) + (Double(j) - v) * pxl
             let z = h(x, y), gx = (h(x + 1, y) - h(x - 1, y)) / 2, gy = (h(x, y + 1) - h(x, y - 1)) / 2
             var c = teintes.last!.1
-            for k in 1..<teintes.count where z < teintes[k].0 { let u = max(0, (z - teintes[k - 1].0) / (teintes[k].0 - teintes[k - 1].0)); c = teintes[k - 1].1 * (1 - u) + teintes[k].1 * u; break }
+            for k in 1..<teintes.count where z < teintes[k].0 { let w = max(0, (z - teintes[k - 1].0) / (teintes[k].0 - teintes[k - 1].0)); c = teintes[k - 1].1 * (1 - w) + teintes[k].1 * w; break }
             let nx = -gx / m * 1.7, ny = -gy / m * 1.7, l = 1 / (nx * nx + ny * ny + 1).squareRoot()
             let ombre = max(0, (nx * -0.52 + ny * -0.52 + 0.68) * l)
             c *= vive ? 0.42 + 0.86 * ombre : 0.30 + 1.05 * ombre
@@ -64,11 +65,11 @@ func carte(vive: Bool) -> CGImage {
             let t = vive ? rvb(0x7A4A1E) : rvb(0xF2C230)
             let a = max(maitre * (vive ? 0.8 : 0.62), fin * (vive ? 0.45 : 0.22))
             c = c * (1 - a) + t * a
-            let q = (j * T + i) * 4
+            let q = (j * L + i) * 4
             for k in 0..<3 { b[q + k] = UInt8(min(255, max(0, c[k] * 255))) }
         } }
     }
-    let ctx = CGContext(data: &o, width: T, height: T, bitsPerComponent: 8, bytesPerRow: T * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let ctx = CGContext(data: &o, width: L, height: H, bitsPerComponent: 8, bytesPerRow: L * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     return ctx.makeImage()!
 }
 
@@ -87,14 +88,14 @@ func sentier(depuis d: (Int, Int)) -> [CGPoint] {
             if c < cout[q] { cout[q] = c; pere[q] = k; while seaux.count <= Int(c) { seaux.append([]) }; seaux[Int(c)].append(q) }
         } }; if s >= .max - 1 { break }; s += 1 }
     var r: [CGPoint] = [], k = but
-    while k >= 0 { r.append(CGPoint(x: Double(k % w * pas - sx) / pxl, y: -Double(k / w * pas - sy) / pxl)); k = pere[k] }
+    while k >= 0 { r.append(CGPoint(x: Double(k % w * pas - sx) / 0.5, y: -Double(k / w * pas - sy) / 0.5)); k = pere[k] }
     for _ in 0..<3 { r = r.indices.map { i in i == 0 || i == r.count - 1 ? r[i] : CGPoint(x: (r[i - 1].x + 2 * r[i].x + r[i + 1].x) / 4, y: (r[i - 1].y + 2 * r[i].y + r[i + 1].y) / 4) } }
     return r
 }
 
 // Composition, repère 1024.
 let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-let g = CGContext(data: nil, width: T, height: T, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+var g = CGContext(data: nil, width: T, height: T, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.scaleBy(x: 2, y: 2); g.interpolationQuality = .high
 func col(_ v: Int, _ a: Double = 1) -> CGColor { CGColor(srgbRed: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: a) }
 func deg(_ c: [CGColor], _ p: [CGFloat]) -> CGGradient { CGGradient(colorsSpace: sRGB, colors: c as CFArray, locations: p)! }
@@ -116,12 +117,8 @@ func metal(_ clairs: [Int], _ angle: CGFloat) {
     }
     g.setShouldAntialias(true)
 }
-let cadre = bloc(CGRect(x: 100, y: 100, width: 824, height: 824), 185)
-dans {
-    g.addPath(cadre); g.clip()
-    g.draw(carte(vive: false), in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
-    g.drawRadialGradient(deg([col(0x04090D, 0), col(0x04090D, 0.55)], [0.45, 1]), startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 600, options: tout)
-    g.translateBy(x: 512, y: 512); g.rotate(by: -0.30); g.scaleBy(x: 0.77, y: 0.77)
+func montre(_ centre: CGPoint, _ echelle: CGFloat) { dans {
+    g.translateBy(x: centre.x, y: centre.y); g.rotate(by: -0.30); g.scaleBy(x: echelle, y: echelle)
     let R: CGFloat = 296
     // Bracelet
     let sangle = CGMutablePath(); for s in [1, -1] as [CGFloat] {
@@ -169,30 +166,61 @@ dans {
         g.drawRadialGradient(deg([col(0, 0), col(0, 0.42)], [0.8, 1]), startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: E - 22, options: tout)
         g.rotate(by: 0.30); g.addEllipse(in: CGRect(x: -330, y: 40, width: 560, height: 420)); g.clip()
         g.drawLinearGradient(deg([col(0xFFFFFF, 0.30), col(0xFFFFFF, 0.02)], [0, 1]), start: CGPoint(x: -120, y: 250), end: CGPoint(x: 0, y: 40), options: tout) }
+} }
+let cadre = bloc(CGRect(x: 100, y: 100, width: 824, height: 824), 185)
+dans {
+    g.addPath(cadre); g.clip()
+    g.draw(carte(vive: false), in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    g.drawRadialGradient(deg([col(0x04090D, 0), col(0x04090D, 0.55)], [0.45, 1]), startCenter: CGPoint(x: 512, y: 540), startRadius: 0, endCenter: CGPoint(x: 512, y: 540), endRadius: 600, options: tout)
+    montre(CGPoint(x: 512, y: 512), 0.77)
 }
 dans { g.addPath(bloc(CGRect(x: 102, y: 102, width: 820, height: 820), 183)); g.setStrokeColor(col(0xFFFFFF, 0.16)); g.setLineWidth(4); g.strokePath() }
 let f = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 f.interpolationQuality = .high; f.draw(g.makeImage()!, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
 try! NSBitmapImageRep(cgImage: f.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: sortie))
 
-// Logo avec le nom ; le point du « i » est le repère de la carte.
-for (nom, encre) in [("logo-clair", 0x14202B), ("logo-sombre", 0xF5F3EE)] {
-    let H = 520, police = NSFont(name: "AvenirNext-Bold", size: 330)!
-    let ligne = CTLineCreateWithAttributedString(NSAttributedString(string: "Mapaqu\u{0131}", attributes: [.font: police, .kern: -7, NSAttributedString.Key(kCTForegroundColorAttributeName as String): col(encre)]))
-    let large = CTLineGetTypographicBounds(ligne, nil, nil, nil), L = 20 + 480 + 70 + Int(large) + 30
+func ecrire(_ c: CGContext, _ f: URL) { try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: f) }
+func texte(_ t: String, _ police: NSFont, _ encre: CGColor, _ approche: CGFloat = 0) -> CTLine {
+    CTLineCreateWithAttributedString(NSAttributedString(string: t, attributes: [.font: police, .kern: approche, NSAttributedString.Key(kCTForegroundColorAttributeName as String): encre]))
+}
+/// « Mapaqui » ; le point du « i » est le repère de la carte.
+func nom(_ c: CGContext?, _ x0: CGFloat, _ base: CGFloat, _ corps: CGFloat, _ encre: Int, perce: Int? = nil) -> CGFloat {
+    let police = NSFont(name: "AvenirNext-Bold", size: corps)!, k = corps / 330, ligne = texte("Mapaqu\u{0131}", police, col(encre), -7 * k)
+    guard let c else { return CTLineGetTypographicBounds(ligne, nil, nil, nil) }
+    c.textPosition = CGPoint(x: x0, y: base); CTLineDraw(ligne, c)
+    let suites = CTLineGetGlyphRuns(ligne) as! [CTRun]
+    var boites = [CGRect](repeating: .zero, count: 7), ids = [CGGlyph](repeating: 0, count: 7)
+    CTRunGetGlyphs(suites[0], CFRange(location: 0, length: 7), &ids); CTFontGetBoundingRectsForGlyphs(police, .horizontal, ids, &boites, 7)
+    let x = x0 + CTLineGetOffsetForStringIndex(ligne, 6, nil) + boites[6].midX, pointe = base + police.xHeight + 16 * k, y = pointe + 96 * k, trou = CGRect(x: x - 18 * k, y: y - 18 * k, width: 36 * k, height: 36 * k)
+    c.move(to: CGPoint(x: x, y: pointe)); c.addArc(center: CGPoint(x: x, y: y), radius: 46 * k, startAngle: .pi + 0.5, endAngle: 2 * .pi - 0.5, clockwise: true); c.closePath()
+    c.setFillColor(col(0xDA121A)); c.fillPath()
+    if let perce { c.setFillColor(col(perce)); c.fillEllipse(in: trou) } else { c.setBlendMode(.clear); c.fillEllipse(in: trou); c.setBlendMode(.normal) }
+    return 0
+}
+let ou = URL(fileURLWithPath: sortie).deletingLastPathComponent(), icone = g.makeImage()!
+for (fichier, encre) in [("logo-clair", 0x14202B), ("logo-sombre", 0xF5F3EE)] {
+    let H = 520, L = 600 + Int(nom(nil, 0, 0, 330, encre))
     let c = CGContext(data: nil, width: L, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     c.interpolationQuality = .high
-    let k = 480.0 / 824; c.draw(g.makeImage()!, in: CGRect(x: 20 - 100 * k, y: 20 - 100 * k, width: 1024 * k, height: 1024 * k))
-    let base = (CGFloat(H) - police.capHeight) / 2 + 14
-    c.textPosition = CGPoint(x: 570, y: base); CTLineDraw(ligne, c)
-    // Repère centré sur la tige du i
-    let tige = CTLineGetOffsetForStringIndex(ligne, 6, nil), glyphe = CTLineGetGlyphRuns(ligne) as! [CTRun]
-    var boites = [CGRect](repeating: .zero, count: 7), ids = [CGGlyph](repeating: 0, count: 7)
-    CTRunGetGlyphs(glyphe[0], CFRange(location: 0, length: 7), &ids); CTFontGetBoundingRectsForGlyphs(police, .horizontal, ids, &boites, 7)
-    let x = 570 + tige + boites[6].midX, pointe = base + police.xHeight + 16, ray: CGFloat = 46, y = pointe + 96
-    c.move(to: CGPoint(x: x, y: pointe)); c.addArc(center: CGPoint(x: x, y: y), radius: ray, startAngle: .pi + 0.5, endAngle: 2 * .pi - 0.5, clockwise: true); c.closePath()
-    c.setFillColor(col(0xDA121A)); c.fillPath()
-    c.setBlendMode(.clear); c.fillEllipse(in: CGRect(x: x - 18, y: y - 18, width: 36, height: 36)); c.setBlendMode(.normal)
-    try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: sortie).deletingLastPathComponent().appendingPathComponent(nom + ".png"))
+    let k = 480.0 / 824; c.draw(icone, in: CGRect(x: 20 - 100 * k, y: 20 - 100 * k, width: 1024 * k, height: 1024 * k))
+    _ = nom(c, 570, (CGFloat(H) - NSFont(name: "AvenirNext-Bold", size: 330)!.capHeight) / 2 + 14, 330, encre)
+    ecrire(c, ou.appendingPathComponent(fichier + ".png"))
+}
+
+// Bannière du README : la même carte sur toute la largeur.
+do {
+    let L = 2560, H = 900, mx = 1930.0, my = 450.0
+    g = CGContext(data: nil, width: L, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    g.interpolationQuality = .high
+    let tout = CGRect(x: 0, y: 0, width: L, height: H)
+    g.addPath(bloc(tout, 44)); g.clip()
+    g.draw(carte(vive: false, L: L, H: H, u: mx, v: my, pxl: 0.38), in: tout)
+    g.drawLinearGradient(deg([col(0x071219, 0.93), col(0x071219, 0.80), col(0x071219, 0.05)], [0, 0.42, 0.72]), start: .zero, end: CGPoint(x: L, y: 0), options: [.drawsAfterEndLocation])
+    montre(CGPoint(x: mx, y: my), 1.0)
+    _ = nom(g, 140, 452, 250, 0xF7F5F0, perce: 0xF7F5F0)
+    for (t, taille, encre, y) in [("La carte d’ici, à ton poignet.", 62, 0xF2C230, 318), ("Cartes topo du monde entier pour montres Garmin et GPS vélo.", 40, 0xD5DEE2, 236)] as [(String, CGFloat, Int, CGFloat)] {
+        g.textPosition = CGPoint(x: 150, y: y); CTLineDraw(texte(t, NSFont(name: encre == 0xF2C230 ? "AvenirNext-DemiBold" : "AvenirNext-Medium", size: taille)!, col(encre)), g)
+    }
+    ecrire(g, ou.appendingPathComponent("banniere.png"))
 }
 print("sommet", doux[sy * n + sx], "m")
