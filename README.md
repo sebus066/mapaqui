@@ -40,7 +40,7 @@ Les fonds servent à l'écran, ils ne changent pas la carte envoyée. Le Mac a e
 | --- | --- |
 | ![La France entière sélectionnée](notice/images/pays.png) | ![Liste des cartes, avec les fonds Garmin protégés](notice/images/gerer.png) |
 
-*Captures faites avec un appareil simulé.*
+*Captures de la version Windows, avec un appareil simulé, sauf la liste des tracés, prise sur Mac.*
 
 ## Installer
 
