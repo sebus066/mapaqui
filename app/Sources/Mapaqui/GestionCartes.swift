@@ -88,7 +88,7 @@ struct GestionCartes: View {
     }
 
     private func ligne(_ c: CarteMontre) -> some View {
-        let libre = c.modifiable && m.etatMontre?.marque == .garmin
+        let libre = c.modifiable && m.etatMontre?.marque == .garmin, fiche = libre ? m.fiches[c.fichier] : nil
         return HStack(spacing: 10) {
             if libre {
                 Toggle("Sélectionner \(c.titre)", isOn: .init(get: { choix.contains(c.id) }, set: { if $0 { choix.insert(c.id) } else { choix.remove(c.id) } }))
@@ -98,9 +98,18 @@ struct GestionCartes: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.titre).lineLimit(1).truncationMode(.middle)
-                Text(c.creeeIci ? "Créée avec Mapaqui" : c.fichier).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let f = fiche, f.ancienne() {
+                    Text("Données du \(jour(f.date)) : plus de six mois").font(.caption).foregroundStyle(.orange).lineLimit(1)
+                } else {
+                    Text(fiche.map { "Créée avec Mapaqui le \(jour($0.date))" } ?? (c.creeeIci ? "Créée avec Mapaqui" : c.fichier)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
+            if let f = fiche {
+                Button { m.refaire(f) } label: { Label("Refaire", systemImage: "arrow.clockwise") }
+                    .controlSize(.small).buttonStyle(f.ancienne() ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered)).disabled(m.occupe)
+                    .help("Refaire cette carte avec les mêmes réglages et les données du jour, puis la remplacer sur l'appareil")
+            }
             Text(taille(c.octets)).monospacedDigit().foregroundStyle(.secondary)
             if libre {
                 Button { sauvegarder(c) } label: { Image(systemName: "square.and.arrow.down") }
@@ -140,4 +149,13 @@ struct GestionCartes: View {
         if let t = UTType(filenameExtension: "img") { p.allowedContentTypes = [t] }
         if p.runModal() == .OK, let u = p.url { m.ajouter(u) }
     }
+}
+
+private func jour(_ d: Date) -> String { d.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "fr_FR"))) }
+
+/// Pour choisir le style d'un bouton selon une condition.
+struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let f: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ s: S) { f = { AnyView(s.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { f(configuration) }
 }

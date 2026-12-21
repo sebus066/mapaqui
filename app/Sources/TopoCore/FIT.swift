@@ -13,7 +13,7 @@ enum FIT {
         return c
     }
 
-    static func ecrire(_ t: Trace, _ a: Activite) -> Data {
+    static func ecrire(_ t: Trace, _ a: Activite, _ allure: Allure) -> Data {
         var d = Data()
         func n<T: FixedWidthInteger>(_ x: T) { withUnsafeBytes(of: x.littleEndian) { d.append(contentsOf: $0) } }
         /// Définition : numéro local, message, champs (numéro, taille, type).
@@ -22,7 +22,7 @@ enum FIT {
             for c in champs { d.append(contentsOf: [c.0, c.1, c.2]) }
         }
         func demi(_ x: Double) -> Int32 { Int32(clamping: Int64((x * 2_147_483_648 / 180).rounded())) }
-        let debut = UInt32(Date().timeIntervalSince1970 - epoque), temps = t.temps(a), cumul = t.cumul
+        let debut = UInt32(Date().timeIntervalSince1970 - epoque), temps = t.temps(allure), cumul = t.cumul
         let duree = UInt32((temps.last ?? 0).rounded(.up)), den = t.denivele
 
         def(0, 0, [(0, 1, 0x00), (1, 2, 0x84), (2, 2, 0x84), (3, 4, 0x8C), (4, 4, 0x86)])

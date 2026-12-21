@@ -87,9 +87,18 @@ fn executer(a: &[&str]) -> topo_coeur::Res<()> {
             }
             let t = Trace { nom: "Tour d'essai é&<".into(), points: chemins::altitudes(&chemins::affiner(&p), None, &annule)? };
             std::fs::write(format!("{sortie}.gpx"), t.gpx())?;
-            std::fs::write(format!("{sortie}.fit"), fit::ecrire(&t, act))?;
-            println!("OK {} m {:?} {} s", t.distance() as i64, t.denivele(), t.temps(act).last().unwrap_or(&0.0));
+            std::fs::write(format!("{sortie}.fit"), fit::ecrire(&t, act, act.allure()))?;
+            println!("OK {} m {:?} {} s", t.distance() as i64, t.denivele(), t.temps(act.allure()).last().unwrap_or(&0.0));
             for x in ["gpx", "fit"] { let l = Trace::lire(Path::new(&format!("{sortie}.{x}")))?.0; println!("{x} {} {} {} {:?}", l.nom, l.points.len(), l.distance() as i64, l.denivele()) }
+        }
+        ["boucle", act, km, cap, depart, sortie, cache] => { // boucle automatique, avec le cache des chemins dans `cache`
+            let act = match *act { "route" => Activite::Route, "vtt" => Activite::Vtt, _ => Activite::Pied };
+            let (a, o) = depart.split_once(',').expect("lat,lon");
+            let c = chemins::Chemins::avec_cache(Path::new(cache));
+            let (e, t) = c.boucle(Point::new(a.parse().unwrap(), o.parse().unwrap()), km.parse::<f64>().unwrap() * 1000.0, cap.parse().unwrap(), act, &annule)?.ok_or_else(|| topo_coeur::Souci::new("aucune boucle"))?;
+            let t = Trace { nom: "Boucle".into(), points: chemins::altitudes(&chemins::assembler(&t), None, &annule)? };
+            std::fs::write(format!("{sortie}.gpx"), t.gpx())?;
+            println!("OK {} m, {} étapes, {:.0} s", t.distance() as i64, e.len(), t0.elapsed().as_secs_f64());
         }
         _ => { println!("Voir l'en-tête de topo-cli.rs"); std::process::exit(2) }
     }
@@ -133,7 +142,7 @@ fn essai(m: &Appareils, carte: &Path, copies: &Path) -> topo_coeur::Res<()> {
     m.supprimer(&t)?;
     println!("supprimée ; 2e fois : {}", m.supprimer(&t).expect_err("déjà supprimée"));
     // Parcours
-    let f = |nom: &str| fit::ecrire(&Trace { nom: nom.into(), points: (0..3000).map(|i| Point { lat: 42.8 + i as f64 * 1e-4, lon: 2.5, ele: Some(300.0) }).collect() }, Activite::Pied);
+    let f = |nom: &str| fit::ecrire(&Trace { nom: nom.into(), points: (0..3000).map(|i| Point { lat: 42.8 + i as f64 * 1e-4, lon: 2.5, ele: Some(300.0) }).collect() }, Activite::Pied, Activite::Pied.allure());
     let avant = m.traces(&rien)?;
     println!("parcours : {:?}", avant.iter().map(|t| (t.id(), t.nom().to_string())).collect::<Vec<_>>());
     m.envoyer_trace(&f("Crête d'été"), "Crete_essai.fit", &non, &rien)?;

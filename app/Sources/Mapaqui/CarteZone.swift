@@ -70,7 +70,7 @@ struct CarteZone: NSViewRepresentable {
         k.calque?.etapes = tracage.etat.etapes
         k.calque?.actif = !tracage.calcul
         k.calque?.survol = tracage.survol.flatMap { tracage.trace.points.indices.contains($0) ? tracage.trace.points[$0] : nil }
-        k.montrer(trace ? tracage.trace.points : [])
+        k.montrer(trace ? tracage.trace.points : [], pentes: trace && tracage.pentes ? tracage.trace.pentes : nil)
         k.cadre?.actif = !modele.occupe
         k.cadre?.alerte = modele.tropGrande
         k.cadre?.zone = modele.zone
@@ -90,19 +90,29 @@ struct CarteZone: NSViewRepresentable {
     final class Coordinateur: NSObject, MKMapViewDelegate, NSGestureRecognizerDelegate {
         weak var calque: CalqueTrace?
         var clic: ((PointTrace) -> Void)?
-        private var points: [PointTrace] = [], ligne: MKPolyline?
+        private var points: [PointTrace] = [], colore = false, lignes: [MKPolyline] = []
 
-        func montrer(_ p: [PointTrace]) {
-            guard p != points, let carte else { return }
-            points = p
-            if let ligne { carte.removeOverlay(ligne) }
-            ligne = p.count > 1 ? MKPolyline(coordinates: p.map { .init(latitude: $0.lat, longitude: $0.lon) }, count: p.count) : nil
-            if let ligne { carte.addOverlay(ligne, level: .aboveLabels) }
+        /// Avec `pentes`, le tracé est coupé en morceaux de la couleur de leur pente.
+        func montrer(_ p: [PointTrace], pentes: [Double]?) {
+            guard p != points || colore != (pentes != nil), let carte else { return }
+            points = p; colore = pentes != nil
+            carte.removeOverlays(lignes); lignes = []
+            guard p.count > 1 else { return }
+            func ligne(_ r: ArraySlice<PointTrace>, _ c: NSColor?) {
+                let l = LigneCouleur(coordinates: r.map { .init(latitude: $0.lat, longitude: $0.lon) }, count: r.count); l.couleur = c; lignes.append(l)
+            }
+            if let pentes {
+                var debut = 0
+                let k = (0..<p.count - 1).map { Trace.classe(pente: (pentes[$0] + pentes[$0 + 1]) / 2) }
+                for i in 1...k.count where i == k.count || k[i] != k[debut] { ligne(p[debut...i], NSColor(hex: Trace.couleursPentes[k[debut]])); debut = i }
+            } else { ligne(p[...], nil) }
+            carte.addOverlays(lignes, level: .aboveLabels)
         }
         func mapView(_ mapView: MKMapView, rendererFor o: any MKOverlay) -> MKOverlayRenderer {
             if let t = o as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: t) }
-            guard let l = o as? MKPolyline else { return MKOverlayRenderer(overlay: o) }
-            return LigneBordee(polyline: l)
+            guard let l = o as? LigneCouleur else { return MKOverlayRenderer(overlay: o) }
+            let r = LigneBordee(polyline: l); r.couleur = l.couleur ?? r.couleur
+            return r
         }
         @objc func cliquer(_ g: NSClickGestureRecognizer) {
             guard let carte, g.state == .ended else { return }

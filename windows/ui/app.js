@@ -33,7 +33,7 @@ const presser = (boite, v) => boite.querySelectorAll('button').forEach(b => b.se
 
 const m = {
   nom: 'Fenouillèdes', zone: { ouest: 2.440, sud: 42.765, est: 2.565, nord: 42.855 }, theme: null, options: null, fond: 'osm', balises: null, onglet: 'carte', ongletGestion: 'cartes', etendue: 'zone', idRegion: 'france',
-  region: null, etatRegion: null, pretes: [], phase: { n: 'reglage' }, liaison: { n: 'recherche' }, restant: null, choix: new Set(), ouverts: new Set(['Chemins et itinéraires']),
+  region: null, etatRegion: null, pretes: [], phase: { n: 'reglage' }, liaison: { n: 'recherche' }, restant: null, choix: new Set(), ouverts: new Set(['Chemins et itinéraires']), fiches: {},
 };
 let infos, parId, avantVaste = null, chrono = null;
 
@@ -48,7 +48,7 @@ const tropGrande = () => !enRegion() && surface(m.zone) > infos.surfaceMax;
 const peutCreer = () => !occupe() && !tropGrande() && m.nom.trim() !== '' && !(enRegion() && m.etatRegion?.tropGrande);
 const carteFaite = () => ['prete', 'envoyee', 'envoi'].includes(m.phase.n) ? m.phase.c : null;
 const dejaPresente = () => { const c = carteFaite(); return !!c && !!etatMontre()?.cartes.some(x => x.fichier.toLowerCase() === c.nomMontre.toLowerCase()); };
-const peutEnvoyer = () => m.phase.n === 'prete' && etatMontre()?.marque === 'garmin' && !dejaPresente();
+const peutEnvoyer = () => m.phase.n === 'prete' && etatMontre()?.marque === 'garmin';
 const situation = r => parId[r.parent]?.nom ?? r.continent ?? '';
 
 function invalider() { if (!occupe()) m.phase = { n: 'reglage' }; }
@@ -117,6 +117,7 @@ async function creer() {
   try {
     const c = await invoke('creer', { demande: { nom: m.nom.trim(), zone: m.zone, region: enRegion() ? m.idRegion : null, theme: m.theme.id, options: m.options } });
     m.phase = { n: 'prete', c };
+    m.fiches = await invoke('fiches').catch(() => m.fiches);
   } catch (e) { m.phase = e?.annule ? { n: 'reglage' } : { n: 'erreur', t: e?.message ?? String(e) }; }
   toutAfficher();
   actualiserRegion();
@@ -304,9 +305,9 @@ function afficherAction() {
   if (f.n === 'transfert') l.push(avance(f.t, m.restant ?? f.d ?? 'Ne débranche pas le câble', f.p));
   if (f.n === 'envoi') l.push(avance(`Envoi ${nomme(1)}`, 'Ne débranche pas le câble' + encore(), f.p));
   if (f.n === 'prete') l.push(note('ok', 'vert', `Carte prête, ${taille(f.c.octets)}`, dejaPresente()
-      ? `Une carte du même nom est déjà sur ${nomme(0)}. Change le nom, ou supprime l'ancienne avec « Gérer ».`
+      ? `Une carte du même nom est déjà sur ${nomme(0)} : la nouvelle la remplacera.`
       : !e ? "Branche ta montre ou ton GPS vélo pour l'envoyer." : e.marque === 'polar' ? 'Cette carte est au format Garmin, une Polar ne peut pas la lire.' : null),
-    bouton(`Envoyer ${nomme(1)}`, 'bas', peutEnvoyer(), envoyer),
+    bouton(dejaPresente() ? `Remplacer sur ${nomme(0)}` : `Envoyer ${nomme(1)}`, 'bas', peutEnvoyer(), envoyer),
     h('button.lien', { onclick: () => invoke('montrer_fichier') }, "Afficher le fichier dans l'Explorateur"));
   if (f.n === 'envoyee') {
     const autre = e?.cartes.find(c => !c.deGarmin && c.fichier !== f.c.nomMontre);
@@ -351,9 +352,27 @@ function fiche(c, garmin) {
   const basculer = () => { if (occupe()) return; m.choix.delete(c.fichier) || m.choix.add(c.fichier); afficherGestion(); document.querySelector(`[data-c="${CSS.escape(c.fichier)}"]`)?.focus(); };
   const boite = libre && h('input', { type: 'checkbox', 'data-c': c.fichier, 'aria-label': `Sélectionner ${c.titre}`, disabled: occupe(), onclick: x => x.stopPropagation(), onchange: basculer });
   if (boite) boite.checked = choisi;
+  const f = libre ? m.fiches[c.fichier] : null, jour = s => new Date(s * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   return h('div.fiche' + (choisi ? '.choisi' : ''), { onclick: libre ? basculer : null }, boite || icone(garmin ? 'cadenas' : 'carte'),
-    h('div', {}, h('b', {}, c.titre), h('small', {}, c.creeeIci ? 'Créée avec Mapaqui' : c.fichier)), h('span.nombre.gris', {}, taille(c.octets)),
+    h('div', {}, h('b', {}, c.titre), f?.ancienne ? h('small.orange', {}, `Données du ${jour(f.date)} : plus de six mois`) : h('small', {}, f ? `Créée avec Mapaqui le ${jour(f.date)}` : c.creeeIci ? 'Créée avec Mapaqui' : c.fichier)),
+    f && h('button.bouton.mini.refaire' + (f.ancienne ? '.principal' : ''), { title: "Refaire cette carte avec les mêmes réglages et les données du jour, puis la remplacer sur l'appareil", disabled: occupe(), onclick: x => { x.stopPropagation(); refaire(f); } }, icone('encore'), 'Refaire'),
+    h('span.nombre.gris', {}, taille(c.octets)),
     libre && h('button', { title: 'Enregistrer une copie sur le PC', 'aria-label': `Enregistrer ${c.titre} sur le PC`, disabled: occupe(), onclick: x => { x.stopPropagation(); sauvegarder(c); } }, icone('bas')));
+}
+
+/** Reprend les réglages d'une carte déjà faite et la refait avec les données du jour. */
+async function refaire(f) {
+  if (occupe()) return;
+  if (f.region && !parId[f.region]) return erreur({ message: "Cette région n'existe plus dans Mapaqui." });
+  $('#gestion').close();
+  changerOnglet('carte');
+  if (f.region) { m.etendue = 'region'; m.idRegion = f.region; await changerEtendue(); await invoke('oublier_region', { id: f.region }).catch(() => {}); }
+  else { m.etendue = 'zone'; m.zone = f.zone; await changerEtendue(); }
+  m.nom = f.nom; $('#nom').value = f.nom;
+  m.theme = infos.themes.find(x => x.id === f.theme) ?? m.theme;
+  m.options = { ...f.options };
+  invalider(); toutAfficher();
+  creer();
 }
 
 function pied() {
@@ -465,6 +484,7 @@ function ouvrirFond(o) { $('#choix-fond').hidden = !o; $('#bouton-fond').setAttr
 async function demarrer() {
   infos = await invoke('demarrer');
   parId = Object.fromEntries(infos.regions.map(r => [r.id, r]));
+  invoke('fiches').then(f => { m.fiches = f; afficherGestion(); }).catch(() => {});
   m.options = infos.options; m.theme = infos.themes[0];
   $('#themes').append(...infos.themes.map(t => h('button', { 'data-v': t.id, 'aria-label': `Style ${t.nom}`, onclick: () => changer(() => m.theme = t) }, h('canvas', { width: 144, height: 100 }), t.nom)));
   $('#modeles').append(...infos.modeles.map(([n, l]) => h('button', { 'data-v': n, onclick: () => options(o => o.affiches = [...l]) }, n)));

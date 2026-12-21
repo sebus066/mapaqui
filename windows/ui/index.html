@@ -56,10 +56,22 @@
         <button class="bouton" id="t-boucler" title="Revenir au départ, par un autre chemin si possible">Boucler</button><button class="bouton" id="t-retour" title="Revenir par le même chemin">Aller-retour</button><button class="bouton" id="t-inverser" title="Parcourir dans l'autre sens">Inverser</button>
       </div>
     </section>
+    <section>
+      <h2><label for="longueur">Boucle automatique</label></h2>
+      <div class="rang" id="ligne-boucle"><span>Longueur</span><input id="longueur" type="number" min="2" max="40" step="1"><span>km</span><span></span><button class="bouton" id="t-proposer">Proposer</button></div>
+      <p class="aide" id="aide-boucle"></p>
+    </section>
     <section id="bilan" hidden>
       <h2>Profil</h2>
       <div id="chiffres"></div>
+      <div class="rang" id="ligne-rythme"></div>
       <div id="profil"></div>
+      <label class="rang" id="ligne-pentes"><span>Pentes en couleur</span><input type="checkbox" id="pentes" class="bascule"></label>
+      <div id="legende-pentes" hidden></div>
+    </section>
+    <section>
+      <h2>Mes tracés</h2>
+      <div class="deux"><button class="bouton" id="t-enregistrer" title="Ranger ce tracé sur le PC, pour le retrouver plus tard">Enregistrer</button><button class="bouton" id="t-ouvrir" title="Les tracés rangés sur le PC">Ouvrir…</button></div>
     </section>
     <section>
       <h2>Fichiers</h2>
@@ -93,6 +105,8 @@
   <div class="liste"></div>
 </dialog>
 <dialog id="gestion" aria-label="Cartes et tracés de l'appareil"></dialog>
+<dialog id="mes-traces" aria-label="Mes tracés"></dialog>
+<dialog id="rythme" aria-label="Mon rythme"></dialog>
 <dialog id="question" role="alertdialog"><h3></h3><p></p><div class="boutons"></div></dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -114,6 +128,7 @@
     <symbol id="i-couches" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5"/></symbol>
     <symbol id="i-trace" viewBox="0 0 24 24"><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M8 5.5h7a3.5 3.5 0 0 1 0 7H9a3 3 0 0 0 0 6h7"/></symbol>
     <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-poubelle" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-encore" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></symbol>
     <symbol id="i-cadenas" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>

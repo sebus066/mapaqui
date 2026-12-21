@@ -2,21 +2,33 @@ import Foundation
 
 /// Calcule un itinéraire sur les chemins d'OpenStreetMap. Tout se passe sur le Mac ; seuls les chemins du secteur sont téléchargés, une fois.
 public actor Chemins {
-    struct Voie: Sendable { let id: Int64, noeuds: [Int64], c: Couts } // coût 0 : interdit
-    struct Secteur: Sendable { var voies: [Voie] = [], lieux: [Int64: PointTrace] = [:] }
+    struct Voie: Codable, Sendable { let id: Int64, noeuds: [Int64], c: Couts } // coût 0 : interdit
+    struct Secteur: Codable, Sendable { var voies: [Voie] = [], lieux: [Int64: PointTrace] = [:] }
     private struct Case: Hashable { let x, y: Int }
     private static let pas = 0.04, maximum = 20
     private var secteurs: [Case: Secteur] = [:]
 
-    public init() {}
+    /// Secteurs déjà lus, gardés un mois sur le disque : redessiner au même endroit ne redemande rien à OpenStreetMap.
+    private let cache: URL?
+    public init(cache: URL? = nil) { self.cache = cache.map { $0.appendingPathComponent("chemins-1") } }
+
+    private func fichier(_ c: Case) -> URL? { cache?.appendingPathComponent("\(c.x)_\(c.y).json") }
+    private func relire(_ c: Case) -> Secteur? {
+        guard let f = fichier(c), let a = try? FileManager.default.attributesOfItem(atPath: f.path), let d = a[.modificationDate] as? Date,
+              Date().timeIntervalSince(d) < 30 * 86_400, let s = try? Data(contentsOf: f) else { return nil }
+        return try? JSONDecoder().decode(Secteur.self, from: s)
+    }
+    private func ranger(_ s: Secteur, _ c: Case) {
+        guard let f = fichier(c) else { return }
+        try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(s).write(to: f, options: .atomic)
+    }
 
     /// `nil` si aucun chemin ne relie les deux points. `eviter` : tracé déjà parcouru, repris seulement faute de mieux.
-    public func relier(_ a: PointTrace, _ b: PointTrace, _ act: Activite, eviter: [PointTrace] = []) async throws -> [PointTrace]? {
-        let m = max(0.006, 0.25 * max(abs(a.lat - b.lat), abs(a.lon - b.lon)))
-        let z = Zone(ouest: min(a.lon, b.lon) - m, sud: min(a.lat, b.lat) - m, est: max(a.lon, b.lon) + m, nord: max(a.lat, b.lat) + m)
-        func k(_ v: Double) -> Int { Int((v / Self.pas).rounded(.down)) }
-        let cases = (k(z.sud)...k(z.nord)).flatMap { y in (k(z.ouest)...k(z.est)).map { Case(x: $0, y: y) } }
+    public func relier(_ a: PointTrace, _ b: PointTrace, _ act: Activite, eviter: [PointTrace] = [], accroche: Double = 300) async throws -> [PointTrace]? {
+        let cases = Self.cases(a, b)
         guard cases.count <= Self.maximum else { throw Souci("Ces deux points sont trop éloignés pour suivre les chemins d'un coup. Ajoute un point intermédiaire, ou passe en ligne droite.") }
+        for c in cases where secteurs[c] == nil { secteurs[c] = relire(c) }
         let manquantes = cases.filter { secteurs[$0] == nil }
         try await withThrowingTaskGroup(of: (Case, Secteur).self) { g in
             // Deux demandes à la fois au plus, par respect pour le serveur d'OpenStreetMap.
@@ -27,10 +39,81 @@ public actor Chemins {
                 g.addTask { (c, Self.analyser(try await DonneesOSM().telecharger(zone) { _ in })) }
             }
             lancer(); lancer()
-            while let (c, s) = try await g.next() { secteurs[c] = s; lancer() }
+            while let (c, s) = try await g.next() { secteurs[c] = s; ranger(s, c); lancer() }
         }
         if secteurs.count > 150 { for c in secteurs.keys where !cases.contains(c) { secteurs[c] = nil } }
-        return Self.chercher(a, b, act, cases.compactMap { secteurs[$0] }, eviter)
+        return Self.chercher(a, b, act, cases.compactMap { secteurs[$0] }, eviter, accroche: accroche)
+    }
+
+    /// Boucle d'environ `distance` mètres qui part de `s` vers `cap` (degrés, 0 pour le nord) et y revient.
+    /// Les étapes sont posées sur un cercle qui passe par le départ, puis reliées par les chemins ; le cercle est ajusté une fois si la longueur ne va pas.
+    public func boucle(depuis s: PointTrace, distance d: Double, cap: Double, _ act: Activite) async throws -> (etapes: [PointTrace], troncons: [[PointTrace]])? {
+        var rayon = d / 1.3 / (2 * .pi), essais: [(r: Double, l: Double)] = []
+        var meilleure: (etapes: [PointTrace], troncons: [[PointTrace]], l: Double)?
+        var decale = 0.0
+        for _ in 0..<6 {
+            guard let (e, t) = try await cercle(s, rayon, cap + decale, act) else { break }
+            let l = Trace(nom: "", points: TraceGardee.points(t)).distance; if ProcessInfo.processInfo.environment["TOPO_DEBUG"] != nil { print("essai", Int(rayon), Int(l)) }
+            if meilleure == nil || abs(l - d) < abs(meilleure!.l - d) { meilleure = (e, t, l) }
+            if abs(l - d) < d * 0.1 || l < 1 { break }
+            // La longueur ne suit pas le rayon de façon régulière : on vise entre les deux meilleurs essais.
+            essais.append((rayon, l)); essais.sort { abs($0.l - d) < abs($1.l - d) }
+            if essais.count >= 2, essais[0].l != essais[1].l, (essais[0].l - d) * (essais[1].l - d) < 0 {
+                let (u, v) = (essais[0], essais[1])
+                rayon = u.r + (d - u.l) * (v.r - u.r) / (v.l - u.l)
+            } else { rayon = essais[0].r * d / essais[0].l }
+            // Déjà essayé : les mêmes chemins reviendraient, on tourne un peu le cercle.
+            if essais.contains(where: { abs($0.r - rayon) < rayon * 0.02 }) { decale = decale <= 0 ? 12 - decale : -decale }
+        }
+        return meilleure.map { ($0.etapes, $0.troncons) }
+    }
+
+    private func cercle(_ s: PointTrace, _ rayon: Double, _ cap: Double, _ act: Activite) async throws -> ([PointTrace], [[PointTrace]])? {
+        let n = max(4, Int((2 * .pi * rayon / 2500).rounded(.up))), centre = Self.vers(s, cap, rayon)
+        let sommets = (1..<n).map { Self.vers(centre, cap + 180 + Double($0) * 360 / Double(n), rayon) }
+        var etapes = [s], troncons: [[PointTrace]] = [], deja: [PointTrace] = []
+        for p in sommets + [s] {
+            try Task.checkCancellation()
+            let retour = troncons.count >= 1 && p == s, but = retour ? etapes[0] : p
+            guard let t = try await relierLoin(etapes.last!, but, act, eviter: deja) else {
+                if retour { return nil }
+                continue // sommet dans un lac ou un terrain privé : on passe au suivant
+            }
+            troncons.append(t); etapes.append(t.last!); deja += t
+            if troncons.count == 1 { etapes[0] = t[0] }
+        }
+        guard troncons.count >= 2 else { return nil }
+        // Un sommet au bout d'une impasse ferait faire un aller-retour : on coupe avant.
+        for i in 0..<troncons.count - 1 {
+            while troncons[i].count > 2, troncons[i + 1].count > 2, troncons[i][troncons[i].count - 2] == troncons[i + 1][1] { troncons[i].removeLast(); troncons[i + 1].removeFirst() }
+            etapes[i + 1] = troncons[i].last!
+        }
+        return (etapes, troncons)
+    }
+
+    /// Point situé à `metres` de `p`, dans la direction `cap`.
+    static func vers(_ p: PointTrace, _ cap: Double, _ metres: Double) -> PointTrace {
+        let r = cap * .pi / 180
+        return PointTrace(lat: p.lat + metres * cos(r) / 111_195, lon: p.lon + metres * sin(r) / (111_320 * cos(p.lat * .pi / 180)))
+    }
+
+    /// Morceaux de carte à télécharger pour relier deux points.
+    private static func cases(_ a: PointTrace, _ b: PointTrace) -> [Case] {
+        let m = max(0.006, 0.25 * max(abs(a.lat - b.lat), abs(a.lon - b.lon)))
+        let z = Zone(ouest: min(a.lon, b.lon) - m, sud: min(a.lat, b.lat) - m, est: max(a.lon, b.lon) + m, nord: max(a.lat, b.lat) + m)
+        func k(_ v: Double) -> Int { Int((v / pas).rounded(.down)) }
+        return (k(z.sud)...k(z.nord)).flatMap { y in (k(z.ouest)...k(z.est)).map { Case(x: $0, y: y) } }
+    }
+    /// Comme `relier`, en passant par le milieu quand les deux points sont trop loin pour un seul calcul.
+    private func relierLoin(_ a: PointTrace, _ b: PointTrace, _ act: Activite, eviter: [PointTrace]) async throws -> [PointTrace]? {
+        guard Self.cases(a, b).count > Self.maximum else {
+            // Un sommet loin de tout chemin se pose sur le plus proche, jusqu'à 1,5 km.
+            if let r = try await relier(a, b, act, eviter: eviter) { return r }
+            return try await relier(a, b, act, eviter: eviter, accroche: 1500)
+        }
+        let m = PointTrace(lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2)
+        guard let u = try await relierLoin(a, m, act, eviter: eviter), let v = try await relierLoin(u.last!, b, act, eviter: eviter + u) else { return nil }
+        return u + v.dropFirst()
     }
 
     // MARK: Lecture
@@ -68,7 +151,7 @@ public actor Chemins {
         return s
     }
 
-    struct Couts { var pied = 0.0, route = 0.0, vtt = 0.0, sens = 0 }
+    struct Couts: Codable { var pied = 0.0, route = 0.0, vtt = 0.0, sens = 0 }
 
     /// Coût par mètre, 1 pour un chemin idéal, plus pour ce qu'on préfère éviter, 0 si c'est interdit.
     /// Vélo de route : bitume et voies cyclables. VTT : pistes et sentiers d'abord, routes pour les relier.
@@ -124,7 +207,7 @@ public actor Chemins {
     // MARK: Recherche
 
     /// A* sur le graphe des chemins, d'un point posé sur le chemin le plus proche à un autre.
-    static func chercher(_ a: PointTrace, _ b: PointTrace, _ act: Activite, _ secteurs: [Secteur], _ eviter: [PointTrace] = []) -> [PointTrace]? {
+    static func chercher(_ a: PointTrace, _ b: PointTrace, _ act: Activite, _ secteurs: [Secteur], _ eviter: [PointTrace] = [], accroche: Double = 300) -> [PointTrace]? {
         func cle(_ p: PointTrace) -> [Int] { [Int((p.lat * 1e6).rounded()), Int((p.lon * 1e6).rounded())] }
         let deja = Set(eviter.map(cle))
         var numero: [Int64: Int] = [:], lieux: [PointTrace] = [], suite: [[(Int, Double)]] = [], vues = Set<Int64>()
@@ -157,7 +240,7 @@ public actor Chemins {
         for s in segments { let x = racine(s.0), y = racine(s.1); if x != y { pere[x] = y } }
 
         typealias Accroche = (p: PointTrace, s: Int, d: Double)
-        func accroches(_ q: PointTrace) -> [Int: Accroche] { // la meilleure par groupe, à 300 m au plus
+        func accroches(_ q: PointTrace) -> [Int: Accroche] { // la meilleure par groupe, à `accroche` mètres au plus (300 m d'habitude)
             var r: [Int: Accroche] = [:]
             let kx = 111_320 * cos(q.lat * .pi / 180), ky = 111_195.0
             for (i, s) in segments.enumerated() {
@@ -165,7 +248,7 @@ public actor Chemins {
                 let ux = (u.lon - q.lon) * kx, uy = (u.lat - q.lat) * ky, dx = (v.lon - u.lon) * kx, dy = (v.lat - u.lat) * ky
                 let l = dx * dx + dy * dy, t = l == 0 ? 0 : min(1, max(0, -(ux * dx + uy * dy) / l))
                 let d = hypot(ux + t * dx, uy + t * dy)
-                guard d < 300 else { continue }
+                guard d < accroche else { continue }
                 let g = racine(s.0)
                 if d < r[g]?.d ?? .infinity { r[g] = (PointTrace(lat: u.lat + t * (v.lat - u.lat), lon: u.lon + t * (v.lon - u.lon)), i, d) }
             }

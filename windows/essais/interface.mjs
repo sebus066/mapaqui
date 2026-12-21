@@ -70,6 +70,17 @@ try {
   await attendre("Carte copiée sur l'Edge", 120000);
   await photo('envoyee');
 
+  // La carte se refait avec les mêmes réglages, puis remplace l'ancienne
+  await p.click('#gerer');
+  const essai = p.locator('#gestion .fiche', { hasText: 'Essai Ete' });
+  await essai.getByText(/Créée avec Mapaqui le/).waitFor();
+  await photo('date');
+  await essai.getByRole('button', { name: 'Refaire' }).click();
+  await attendre('Carte prête', 480000);
+  assert.equal(await p.inputValue('#nom'), 'Essai Été');
+  await p.getByRole('button', { name: "Remplacer sur l'Edge" }).click();
+  await attendre("Carte copiée sur l'Edge", 120000);
+
   // Suppression, d'abord refusée puis confirmée
   await p.click('#gerer');
   await p.getByRole('checkbox', { name: 'Sélectionner Essai Ete' }).click();
@@ -110,6 +121,27 @@ try {
   await poser(.6, .6);
   await p.locator('#profil svg').waitFor({ timeout: 60000 });
   await photo('trace');
+  // Rythme, pentes, Mes tracés
+  const duree = async () => (await p.locator('#chiffres div').nth(3).innerText()).split('\n')[0];
+  const avant = await duree();
+  await p.getByRole('button', { name: 'Mon rythme…' }).click();
+  await p.fill('#r-plat', '2'); await p.fill('#r-montee', '200');
+  await p.getByRole('button', { name: 'Valider' }).click();
+  assert.notEqual(await duree(), avant, 'la durée ne suit pas le rythme');
+  await p.getByText(/Ton rythme : 2 km\/h/).waitFor();
+  await p.locator('#ligne-pentes').click();
+  await p.locator('#legende-pentes').waitFor();
+  assert(await p.locator('#profil path.trait').count() > 1, 'profil sans couleurs de pente');
+  await photo('pentes');
+  await p.click('#t-enregistrer');
+  await p.locator('#t-enregistrer', { hasText: 'Enregistré' }).waitFor();
+  await p.click('#t-effacer');
+  await p.click('#t-ouvrir');
+  await p.locator('#mes-traces .fiche', { hasText: "Tour d'été" }).waitFor();
+  await photo('mes-traces');
+  await p.locator('#mes-traces').getByRole('button', { name: 'Ouvrir' }).click();
+  await p.locator('#profil svg').waitFor();
+  assert.equal(await p.inputValue('#nom-trace'), "Tour d'été");
   await p.locator('#action').getByText(/Envoyer/).click();
   await p.getByText('Tracé envoyé').waitFor({ timeout: 60000 });
   await p.click('#gerer');

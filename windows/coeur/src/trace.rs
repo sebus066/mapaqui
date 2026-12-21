@@ -23,9 +23,15 @@ pub enum Activite { Pied, Route, Vtt }
 impl Activite {
     /// Sport et sous-sport de Garmin : randonnée, cyclisme sur route, VTT.
     pub(crate) fn sport(self) -> [u8; 2] { match self { Activite::Pied => [17, 0], Activite::Route => [2, 7], Activite::Vtt => [2, 8] } }
-    /// Vitesse sur le plat (km/h) et montée (m/h), pour la durée estimée.
-    pub fn allure(self) -> [f64; 2] { match self { Activite::Pied => [4.5, 500.0], Activite::Route => [22.0, 800.0], Activite::Vtt => [13.0, 550.0] } }
+    /// Rythme habituel, tant que l'utilisateur n'a pas donné le sien.
+    pub fn allure(self) -> Allure { let [plat, montee] = match self { Activite::Pied => [4.5, 500.0], Activite::Route => [22.0, 800.0], Activite::Vtt => [13.0, 550.0] }; Allure { plat, montee } }
+    /// Longueur proposée pour une boucle automatique, et la plus grande permise, en km.
+    pub fn boucle(self) -> (f64, f64) { match self { Activite::Pied => (10.0, 40.0), Activite::Route => (50.0, 120.0), Activite::Vtt => (25.0, 80.0) } }
 }
+
+/// Vitesse sur le plat (km/h) et montée (mètres par heure), pour la durée estimée.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Allure { pub plat: f64, pub montee: f64 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Trace { pub nom: String, pub points: Vec<Point> }
@@ -47,8 +53,8 @@ impl Trace {
         Some((haut, bas))
     }
     /// Secondes depuis le départ, pour chaque point. Le temps de montée s'ajoute à celui du plat.
-    pub fn temps(&self, a: Activite) -> Vec<f64> {
-        let [v, vm] = a.allure();
+    pub fn temps(&self, a: Allure) -> Vec<f64> {
+        let (v, vm) = (a.plat.max(0.5), a.montee.max(50.0));
         self.additionner(|p, q| p.distance(q) / (v / 3.6) + p.ele.zip(q.ele).map_or(0.0, |(a, b)| (b - a).max(0.0)) / (vm / 3600.0))
     }
 
@@ -69,7 +75,7 @@ impl Trace {
         if t.points[0].ele.is_none() {
             match chemins::altitudes(&t.points, None, annule) { Ok(p) => t.points = p, Err(Souci::Annule) => return Err(Souci::Annule), Err(_) => {} }
         }
-        Ok((t.nom.clone(), fit::ecrire(&t, a)))
+        Ok((t.nom.clone(), fit::ecrire(&t, a, a.allure())))
     }
 
     pub fn gpx(&self) -> Vec<u8> {
@@ -156,7 +162,7 @@ mod essais {
     fn aller_et_retour() {
         let t = trace();
         for a in [Activite::Pied, Activite::Route, Activite::Vtt] {
-            let d = fit::ecrire(&t, a);
+            let d = fit::ecrire(&t, a, a.allure());
             assert_eq!(fit::genre(&d), Some(6));
             assert_eq!(fit::crc(&d), 0); // le contrôle porte sur tout le fichier
             let (u, _) = Trace::decoder(&d, "x").unwrap();
@@ -182,7 +188,7 @@ mod essais {
     }
     #[test]
     fn fit_abime() {
-        let d = fit::ecrire(&trace(), Activite::Vtt);
+        let d = fit::ecrire(&trace(), Activite::Vtt, Activite::Vtt.allure());
         for n in 0..d.len() { let _ = Trace::decoder(&d[..n], "x"); } // jamais d'arrêt brutal
         for i in 0..d.len().min(400) { let mut e = d.clone(); e[i] ^= 0xFF; let _ = Trace::decoder(&e, "x"); let _ = fit::genre(&e); }
     }

@@ -2,35 +2,81 @@
 use crate::{osm, relief, trace::{Activite, Point}, zone::Zone, Res, Souci, Suivi};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BinaryHeap;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// Coût par mètre, 1 pour un chemin idéal, plus pour ce qu'on préfère éviter, 0 si c'est interdit.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Couts { pub pied: f64, pub route: f64, pub vtt: f64, pub sens: i8 }
+#[derive(Serialize, Deserialize)]
 struct Voie { id: i64, noeuds: Vec<i64>, c: Couts }
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Secteur { voies: Vec<Voie>, lieux: FxHashMap<i64, Point> }
 
 const PAS: f64 = 0.04;
 
 #[derive(Default)]
-pub struct Chemins { secteurs: Mutex<FxHashMap<(i64, i64), Arc<Secteur>>> }
+pub struct Chemins {
+    secteurs: Mutex<FxHashMap<(i64, i64), Arc<Secteur>>>,
+    /// Secteurs déjà lus, gardés un mois sur le disque : redessiner au même endroit ne redemande rien à OpenStreetMap.
+    cache: Option<PathBuf>,
+}
+
+/// Morceaux de carte à télécharger pour relier deux points.
+fn cases(a: Point, b: Point) -> Vec<(i64, i64)> {
+    let m = (0.25 * (a.lat - b.lat).abs().max((a.lon - b.lon).abs())).max(0.006);
+    let k = |v: f64| (v / PAS).floor() as i64;
+    let ((x0, x1), (y0, y1)) = ((k(a.lon.min(b.lon) - m), k(a.lon.max(b.lon) + m)), (k(a.lat.min(b.lat) - m), k(a.lat.max(b.lat) + m)));
+    (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))).collect()
+}
+const MAXIMUM: usize = 20;
+
+/// Point situé à `metres` de `p`, dans la direction `cap` (degrés, 0 pour le nord).
+fn vers(p: Point, cap: f64, metres: f64) -> Point {
+    let r = cap.to_radians();
+    Point::new(p.lat + metres * r.cos() / 111_195.0, p.lon + metres * r.sin() / (111_320.0 * p.lat.to_radians().cos()))
+}
+/// Les tronçons mis bout à bout, sans répéter les points de jonction.
+pub fn assembler(troncons: &[Vec<Point>]) -> Vec<Point> {
+    let mut p: Vec<Point> = Vec::new();
+    for t in troncons { let saute = usize::from(p.last() == t.first()); p.extend_from_slice(&t[saute.min(t.len())..]) }
+    p
+}
+fn longueur(p: &[Point]) -> f64 { p.windows(2).map(|w| w[0].distance(&w[1])).sum() }
 
 impl Chemins {
+    pub fn avec_cache(dossier: &Path) -> Chemins { Chemins { cache: Some(dossier.join("chemins-1")), ..Default::default() } }
+    fn fichier(&self, (x, y): (i64, i64)) -> Option<PathBuf> { self.cache.as_ref().map(|d| d.join(format!("{x}_{y}.json"))) }
+    fn relire(&self, c: (i64, i64)) -> Option<Secteur> {
+        let f = self.fichier(c)?;
+        let age = std::fs::metadata(&f).ok()?.modified().ok()?.elapsed().ok()?;
+        if age.as_secs() > 30 * 86_400 { return None }
+        serde_json::from_slice(&std::fs::read(f).ok()?).ok()
+    }
+    fn ranger(&self, s: &Secteur, c: (i64, i64)) {
+        let Some(f) = self.fichier(c) else { return };
+        if let (Some(d), Ok(j)) = (f.parent(), serde_json::to_vec(s)) { let _ = std::fs::create_dir_all(d); relief::ecrire_entier(&f, &j) }
+    }
+
     /// `None` si aucun chemin ne relie les deux points. `eviter` : tracé déjà parcouru, repris seulement faute de mieux.
-    pub fn relier(&self, a: Point, b: Point, act: Activite, eviter: &[Point], annule: &AtomicBool) -> Res<Option<Vec<Point>>> {
-        let m = (0.25 * (a.lat - b.lat).abs().max((a.lon - b.lon).abs())).max(0.006);
-        let k = |v: f64| (v / PAS).floor() as i64;
-        let ((x0, x1), (y0, y1)) = ((k(a.lon.min(b.lon) - m), k(a.lon.max(b.lon) + m)), (k(a.lat.min(b.lat) - m), k(a.lat.max(b.lat) + m)));
-        if (x1 - x0 + 1) * (y1 - y0 + 1) > 20 { return Err(Souci::new("Ces deux points sont trop éloignés pour suivre les chemins d'un coup. Ajoute un point intermédiaire, ou passe en ligne droite.")) }
-        let cases: Vec<(i64, i64)> = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))).collect();
-        let manquantes: Vec<_> = { let s = self.secteurs.lock().unwrap(); cases.iter().copied().filter(|c| !s.contains_key(c)).collect() };
+    pub fn relier(&self, a: Point, b: Point, act: Activite, eviter: &[Point], annule: &AtomicBool) -> Res<Option<Vec<Point>>> { self.relier_a(a, b, act, eviter, 300.0, annule) }
+
+    /// `accroche` : distance maximale entre un point et le chemin où il se pose, en mètres.
+    fn relier_a(&self, a: Point, b: Point, act: Activite, eviter: &[Point], accroche: f64, annule: &AtomicBool) -> Res<Option<Vec<Point>>> {
+        let cases = cases(a, b);
+        if cases.len() > MAXIMUM { return Err(Souci::new("Ces deux points sont trop éloignés pour suivre les chemins d'un coup. Ajoute un point intermédiaire, ou passe en ligne droite.")) }
+        let manquantes: Vec<_> = {
+            let mut s = self.secteurs.lock().unwrap();
+            for c in &cases { if !s.contains_key(c) { if let Some(x) = self.relire(*c) { s.insert(*c, Arc::new(x)); } } }
+            cases.iter().copied().filter(|c| !s.contains_key(c)).collect()
+        };
         // Deux demandes à la fois au plus, par respect pour le serveur d'OpenStreetMap.
         relief::en_parallele(&manquantes, 2, |&(x, y)| {
             let z = Zone::new(x as f64 * PAS, y as f64 * PAS, (x + 1) as f64 * PAS, (y + 1) as f64 * PAS);
             let s = analyser(&osm::telecharger(&z, &Suivi { annule, av: &|_, _| {} })?);
+            self.ranger(&s, (x, y));
             self.secteurs.lock().unwrap().insert((x, y), Arc::new(s));
             Ok(())
         })?;
@@ -39,7 +85,72 @@ impl Chemins {
             if s.len() > 150 { s.retain(|c, _| cases.contains(c)) }
             cases.iter().filter_map(|c| s.get(c).cloned()).collect()
         };
-        Ok(chercher(a, b, act, &l, eviter))
+        Ok(chercher(a, b, act, &l, eviter, accroche))
+    }
+
+    /// Comme `relier`, en passant par le milieu quand les deux points sont trop loin pour un seul calcul.
+    /// Un point loin de tout chemin se pose sur le plus proche, jusqu'à 1,5 km.
+    fn relier_loin(&self, a: Point, b: Point, act: Activite, eviter: &[Point], annule: &AtomicBool) -> Res<Option<Vec<Point>>> {
+        if cases(a, b).len() <= MAXIMUM {
+            if let Some(r) = self.relier(a, b, act, eviter, annule)? { return Ok(Some(r)) }
+            return self.relier_a(a, b, act, eviter, 1500.0, annule)
+        }
+        let m = Point::new((a.lat + b.lat) / 2.0, (a.lon + b.lon) / 2.0);
+        let Some(u) = self.relier_loin(a, m, act, eviter, annule)? else { return Ok(None) };
+        let e: Vec<Point> = eviter.iter().chain(&u).copied().collect();
+        let Some(v) = self.relier_loin(*u.last().unwrap(), b, act, &e, annule)? else { return Ok(None) };
+        Ok(Some(u.into_iter().chain(v.into_iter().skip(1)).collect()))
+    }
+
+    /// Boucle d'environ `distance` mètres qui part de `s` vers `cap` (degrés, 0 pour le nord) et y revient.
+    /// Les étapes sont posées sur un cercle qui passe par le départ, puis reliées par les chemins ; le cercle est ajusté si la longueur ne va pas.
+    pub fn boucle(&self, s: Point, d: f64, cap: f64, act: Activite, annule: &AtomicBool) -> Res<Option<(Vec<Point>, Vec<Vec<Point>>)>> {
+        let (mut rayon, mut decale) = (d / 1.3 / (2.0 * std::f64::consts::PI), 0.0);
+        let mut essais: Vec<(f64, f64)> = Vec::new();
+        let mut meilleure: Option<(Vec<Point>, Vec<Vec<Point>>, f64)> = None;
+        for _ in 0..6 {
+            let Some((e, t)) = self.cercle(s, rayon, cap + decale, act, annule)? else { break };
+            let l = longueur(&assembler(&t));
+            if meilleure.as_ref().is_none_or(|m| (l - d).abs() < (m.2 - d).abs()) { meilleure = Some((e, t, l)) }
+            if (l - d).abs() < d * 0.1 || l < 1.0 { break }
+            // La longueur ne suit pas le rayon de façon régulière : on vise entre les deux meilleurs essais.
+            essais.push((rayon, l));
+            essais.sort_by(|x, y| (x.1 - d).abs().total_cmp(&(y.1 - d).abs()));
+            rayon = match essais[..] {
+                [u, v, ..] if u.1 != v.1 && (u.1 - d) * (v.1 - d) < 0.0 => u.0 + (d - u.1) * (v.0 - u.0) / (v.1 - u.1),
+                _ => essais[0].0 * d / essais[0].1,
+            };
+            // Déjà essayé : les mêmes chemins reviendraient, on tourne un peu le cercle.
+            if essais.iter().any(|x| (x.0 - rayon).abs() < rayon * 0.02) { decale = if decale <= 0.0 { 12.0 - decale } else { -decale } }
+        }
+        Ok(meilleure.map(|m| (m.0, m.1)))
+    }
+
+    fn cercle(&self, s: Point, rayon: f64, cap: f64, act: Activite, annule: &AtomicBool) -> Res<Option<(Vec<Point>, Vec<Vec<Point>>)>> {
+        let n = ((2.0 * std::f64::consts::PI * rayon / 2500.0).ceil() as usize).max(4);
+        let centre = vers(s, cap, rayon);
+        let sommets: Vec<Point> = (1..n).map(|k| vers(centre, cap + 180.0 + k as f64 * 360.0 / n as f64, rayon)).collect();
+        let (mut etapes, mut troncons, mut deja) = (vec![s], Vec::<Vec<Point>>::new(), Vec::<Point>::new());
+        for (k, p) in sommets.iter().copied().chain([s]).enumerate() {
+            if annule.load(std::sync::atomic::Ordering::Relaxed) { return Err(Souci::Annule) }
+            let retour = k == sommets.len() && !troncons.is_empty();
+            let but = if retour { etapes[0] } else { p };
+            let Some(t) = self.relier_loin(*etapes.last().unwrap(), but, act, &deja, annule)? else {
+                if retour { return Ok(None) }
+                continue; // sommet dans un lac ou un terrain privé : on passe au suivant
+            };
+            deja.extend_from_slice(&t);
+            etapes.push(*t.last().unwrap());
+            if troncons.is_empty() { etapes[0] = t[0] }
+            troncons.push(t);
+        }
+        if troncons.len() < 2 { return Ok(None) }
+        // Un sommet au bout d'une impasse ferait faire un aller-retour : on coupe avant.
+        for i in 0..troncons.len() - 1 {
+            while troncons[i].len() > 2 && troncons[i + 1].len() > 2 && troncons[i][troncons[i].len() - 2] == troncons[i + 1][1] { troncons[i].pop(); troncons[i + 1].remove(0); }
+            etapes[i + 1] = *troncons[i].last().unwrap();
+        }
+        Ok(Some((etapes, troncons)))
     }
 }
 
@@ -135,7 +246,7 @@ impl PartialOrd for Tas { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Or
 impl Ord for Tas { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.0.total_cmp(&self.0) } } // le plus petit d'abord
 
 /// A* sur le graphe des chemins, d'un point posé sur le chemin le plus proche à un autre.
-fn chercher(a: Point, b: Point, act: Activite, secteurs: &[Arc<Secteur>], eviter: &[Point]) -> Option<Vec<Point>> {
+fn chercher(a: Point, b: Point, act: Activite, secteurs: &[Arc<Secteur>], eviter: &[Point], accroche: f64) -> Option<Vec<Point>> {
     let cle = |p: &Point| ((p.lat * 1e6).round() as i64, (p.lon * 1e6).round() as i64);
     let deja: FxHashSet<_> = eviter.iter().map(cle).collect();
     let (mut numero, mut vues) = (FxHashMap::<i64, usize>::default(), FxHashSet::default());
@@ -166,7 +277,7 @@ fn chercher(a: Point, b: Point, act: Activite, secteurs: &[Arc<Secteur>], eviter
     fn racine(p: &mut [usize], mut i: usize) -> usize { while p[i] != i { p[i] = p[p[i]]; i = p[i] } i }
     for s in &segments { let (x, y) = (racine(&mut pere, s.0), racine(&mut pere, s.1)); pere[x] = y }
 
-    let mut accroches = |q: Point| { // la meilleure par groupe, à 300 m au plus
+    let mut accroches = |q: Point| { // la meilleure par groupe, à `accroche` mètres au plus (300 m d'habitude)
         let mut r: FxHashMap<usize, (Point, usize, f64)> = FxHashMap::default();
         let (kx, ky) = (111_320.0 * q.lat.to_radians().cos(), 111_195.0);
         for (i, s) in segments.iter().enumerate() {
@@ -175,7 +286,7 @@ fn chercher(a: Point, b: Point, act: Activite, secteurs: &[Arc<Secteur>], eviter
             let l = dx * dx + dy * dy;
             let t = if l == 0.0 { 0.0 } else { (-(ux * dx + uy * dy) / l).clamp(0.0, 1.0) };
             let d = (ux + t * dx).hypot(uy + t * dy);
-            if d >= 300.0 { continue }
+            if d >= accroche { continue }
             let g = racine(&mut pere, s.0);
             if r.get(&g).is_none_or(|x| d < x.2) { r.insert(g, (Point::new(u.lat + t * (v.lat - u.lat), u.lon + t * (v.lon - u.lon)), i, d)); }
         }
@@ -265,14 +376,14 @@ mod essais {
     #[test]
     fn chacun_son_chemin() {
         let (v, a, b) = (village(), Point::new(42.0, 2.0), Point::new(42.01, 2.01));
-        let passe = |act, e: &[Point]| chercher(a, b, act, &v, e).unwrap()[1];
+        let passe = |act, e: &[Point]| chercher(a, b, act, &v, e, 300.0).unwrap()[1];
         assert_eq!(passe(Activite::Route, &[]), Point::new(42.0, 2.01));
         assert_eq!(passe(Activite::Vtt, &[]), Point::new(42.01, 2.0));
         assert_eq!(passe(Activite::Pied, &[]), Point::new(42.01, 2.0));
         // Retour en boucle : l'autre côté.
-        let aller = affiner(&chercher(a, b, Activite::Pied, &v, &[]).unwrap());
+        let aller = affiner(&chercher(a, b, Activite::Pied, &v, &[], 300.0).unwrap());
         assert_eq!(passe(Activite::Pied, &aller), Point::new(42.0, 2.01));
-        assert!(chercher(a, Point::new(42.1, 2.1), Activite::Pied, &v, &[]).is_none());
+        assert!(chercher(a, Point::new(42.1, 2.1), Activite::Pied, &v, &[], 300.0).is_none());
         assert!(aller.windows(2).all(|w| w[0].distance(&w[1]) <= 25.001));
     }
     #[test]

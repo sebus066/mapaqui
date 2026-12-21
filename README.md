@@ -20,11 +20,13 @@ Le contenu de la carte se choisit case par case : 36 éléments (sentiers, rando
 
 ## Tracés
 
-Mapaqui crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied, en vélo de route (goudron et pistes cyclables) ou en VTT (pistes et sentiers d'abord). Elle affiche la distance, le dénivelé, une durée estimée et le profil. On peut boucler, revenir par le même chemin ou inverser le sens. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
+Mapaqui crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied, en vélo de route (goudron et pistes cyclables) ou en VTT (pistes et sentiers d'abord). Elle affiche la distance, le dénivelé, une durée estimée à ton rythme et le profil, avec les pentes en couleur si tu veux. On peut boucler, revenir par le même chemin ou inverser le sens. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
+
+**Boucle automatique** : pose le départ, choisis une longueur, et Mapaqui propose une boucle sur les chemins. « Une autre » en essaie une dans une autre direction. **Mes tracés** les range sur l'ordinateur, avec leur distance, leur montée et leur date.
 
 La fenêtre « Gérer » liste aussi les tracés de l'appareil : les ouvrir, en garder une copie, les supprimer ou en ajouter.
 
-![Une boucle VTT de 10 km avec son profil, version Windows](notice/images/trace.png)
+![Une boucle de 10 km proposée automatiquement, avec les pentes en couleur, version Windows](notice/images/boucle.png)
 
 | Les fonds de carte | Les tracés de l'appareil |
 | --- | --- |
@@ -38,7 +40,9 @@ Les fonds servent à l'écran, ils ne changent pas la carte envoyée. Le Mac a e
 
 | Un pays entier ou une région | Les cartes de l'appareil |
 | --- | --- |
-| ![La France entière sélectionnée](notice/images/pays.png) | ![Liste des cartes, avec les fonds Garmin protégés](notice/images/gerer.png) |
+| ![La France entière sélectionnée](notice/images/pays.png) | ![Liste des cartes, avec leur date et le bouton Refaire](notice/images/gerer.png) |
+
+Les cartes faites avec Mapaqui gardent leur date et leurs réglages. Après six mois, la date passe en orange : « Refaire » recrée la carte avec les données du jour, puis la remplace sur l'appareil.
 
 *Captures de la version Windows, avec un appareil simulé, sauf la liste des tracés, prise sur Mac.*
 

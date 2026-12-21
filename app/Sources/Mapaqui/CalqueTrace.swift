@@ -26,12 +26,23 @@ final class Tuiles: MKTileOverlay {
     override func loadTile(at p: MKTileOverlayPath) async throws -> Data { try await Self.session.data(from: url(forTilePath: p)).0 }
 }
 
+/// Morceau du tracé, avec sa couleur de pente s'il en a une.
+final class LigneCouleur: MKPolyline { var couleur: NSColor? }
+
+extension NSColor {
+    convenience init(hex: String) {
+        let v = Int(hex.dropFirst(), radix: 16) ?? 0
+        self.init(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+    }
+}
+
 /// Trait du tracé, bordé de blanc pour rester lisible sur tous les fonds.
 final class LigneBordee: MKPolylineRenderer {
+    var couleur = NSColor(red: 0.77, green: 0, blue: 0.48, alpha: 1)
     override func draw(_ r: MKMapRect, zoomScale z: MKZoomScale, in c: CGContext) {
         guard let path else { return }
         c.setLineJoin(.round); c.setLineCap(.round)
-        for (l, t) in [(8.0, NSColor.white), (4.5, NSColor(red: 0.77, green: 0, blue: 0.48, alpha: 1))] {
+        for (l, t) in [(8.0, NSColor.white), (4.5, couleur)] {
             c.addPath(path); c.setLineWidth(l / z); c.setStrokeColor(t.cgColor); c.strokePath()
         }
     }

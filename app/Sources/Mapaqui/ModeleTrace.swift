@@ -10,6 +10,8 @@ final class ModeleTrace: ObservableObject {
         var etapes: [PointTrace] = []
         /// `troncons[i]` relie l'étape i à l'étape i + 1.
         var troncons: [[PointTrace]] = []
+        /// Identifiant dans « Mes tracés », si ce tracé y est rangé.
+        var garde: String?
     }
     enum Suivi: String, CaseIterable, Identifiable { case chemins = "Suivre les chemins", droite = "Ligne droite"; var id: String { rawValue } }
 
@@ -23,16 +25,29 @@ final class ModeleTrace: ObservableObject {
     /// Point du profil survolé, montré sur la carte.
     @Published var survol: Int?
     @Published private(set) var trace = Trace(nom: "", points: [])
+    /// Rangé dans « Mes tracés » tel quel, sans changement depuis.
+    @Published private(set) var sauve = false
+    @Published private(set) var mesTraces: [TraceGardee] = []
+    @Published var bibliotheque = false { didSet { if bibliotheque { mesTraces = biblio.liste() } } }
+    @Published var pentes = UserDefaults.standard.bool(forKey: "pentes") { didSet { UserDefaults.standard.set(pentes, forKey: "pentes") } }
+    @Published private var allures: [String: Allure] = Rangement.reglage("allures").flatMap { try? JSONDecoder().decode([String: Allure].self, from: $0) } ?? [:] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(allures), forKey: "allures") }
+    }
+    @Published var longueurs: [String: Double] = [:]
+    /// Dernière boucle proposée, et la direction suivante à essayer.
+    @Published private(set) var boucle: (etat: Etat, cap: Int)?
     private(set) var cumul: [Double] = []
     var cadrer: ((Zone) -> Void)?
 
     private var avant: [Etat] = [], apres: [Etat] = []
-    private let chemins = Chemins()
+    private let chemins: Chemins
+    private let biblio: Bibliotheque
     private var tache: Task<Void, Never>?
     private let brouillon: URL
 
     init(dossier: URL) {
         brouillon = dossier.appendingPathComponent("trace.json")
+        chemins = Chemins(cache: dossier); biblio = Bibliotheque(dans: dossier)
         if let d = try? Data(contentsOf: brouillon), let e = try? JSONDecoder().decode(Etat.self, from: d), e.troncons.count == max(0, e.etapes.count - 1) { etat = e; assembler() }
     }
 
@@ -43,7 +58,18 @@ final class ModeleTrace: ObservableObject {
     var enBoucle: Bool { etat.etapes.count > 2 && etat.etapes.first!.distance(etat.etapes.last!) < 30 }
     var nom: String {
         get { etat.nom }
-        set { if newValue != etat.nom { etat.nom = newValue; trace.nom = newValue; envoye = false; garder() } }
+        set { if newValue != etat.nom { etat.nom = newValue; trace.nom = newValue; envoye = false; sauve = false; garder() } }
+    }
+    /// Rythme de l'utilisateur pour l'activité choisie.
+    var allure: Allure {
+        get { allures[activite.rawValue] ?? activite.allure }
+        set { allures[activite.rawValue] = newValue }
+    }
+    var allurePerso: Bool { allures[activite.rawValue] != nil }
+    func allureParDefaut() { allures[activite.rawValue] = nil }
+    var longueurBoucle: Double {
+        get { longueurs[activite.rawValue] ?? activite.boucle.defaut }
+        set { longueurs[activite.rawValue] = min(activite.boucle.max, max(2, newValue.rounded())) }
     }
 
     // MARK: Modifications
@@ -53,7 +79,7 @@ final class ModeleTrace: ObservableObject {
         apres = []
         poser(e)
     }
-    private func poser(_ e: Etat) { let n = etat.nom; etat = e; etat.nom = e.nom.isEmpty ? n : e.nom; assembler(); garder() }
+    private func poser(_ e: Etat) { let n = etat.nom; etat = e; etat.nom = e.nom.isEmpty ? n : e.nom; sauve = false; assembler(); garder() }
     private func assembler() {
         var p: [PointTrace] = []
         for t in etat.troncons { p += p.last == t.first ? Array(t.dropFirst()) : t }
@@ -145,6 +171,63 @@ final class ModeleTrace: ObservableObject {
         catch { remarque = "Le relief ne répond pas : pas d'altitude sur ce tronçon."; return p }
     }
 
+    // MARK: Boucle automatique
+
+    static let caps = [0, 120, 240, 60, 180, 300]
+    static func direction(_ cap: Int) -> String {
+        ["le nord", "le nord-est", "l'est", "le sud-est", "le sud", "le sud-ouest", "l'ouest", "le nord-ouest"][Int((Double(cap) / 45).rounded()) % 8]
+    }
+    /// La boucle affichée est celle qui vient d'être proposée.
+    var boucleAffichee: Int? { boucle.flatMap { $0.etat == etat ? $0.cap : nil } }
+
+    /// Boucle de la longueur voulue depuis le départ posé ; `autre` essaie la direction suivante.
+    func proposerBoucle(autre: Bool = false) {
+        guard !calcul else { return }
+        guard let depart = etat.etapes.first else { remarque = "Clique d'abord sur la carte pour poser le départ."; return }
+        let i = autre ? ((boucleAffichee.flatMap { Self.caps.firstIndex(of: $0) } ?? -1) + 1) % Self.caps.count : 0
+        let cap = Self.caps[i], d = longueurBoucle * 1000, act = activite
+        calculer { m in
+            guard let b = try await m.chemins.boucle(depuis: depart, distance: d, cap: Double(cap), act) else {
+                throw Souci("Pas de boucle trouvée vers \(Self.direction(cap)). Essaie une autre direction ou une autre longueur.")
+            }
+            var t: [[PointTrace]] = []
+            for x in b.troncons {
+                let p = Chemins.affiner(x)
+                do { t.append(try await Chemins.altitudes(p)) } catch is CancellationError { throw CancellationError() }
+                catch { m.remarque = "Le relief ne répond pas : pas d'altitude sur ce tracé."; t.append(p) }
+            }
+            let e = Etat(nom: m.etat.nom, etapes: b.etapes, troncons: t)
+            m.boucle = (e, cap)
+            if let z = Trace(nom: "", points: TraceGardee.points(t)).emprise { m.cadrer?(z) }
+            return e
+        }
+    }
+
+    // MARK: Mes tracés
+
+    func enregistrer() {
+        guard pret else { return }
+        let g = TraceGardee(id: etat.garde ?? UUID().uuidString, nom: nom, activite: activite, etapes: etat.etapes, troncons: etat.troncons)
+        do {
+            try biblio.garder(g)
+            etat.garde = g.id; garder(); sauve = true
+            mesTraces = biblio.liste()
+        } catch { alerte = "Le tracé n'a pas pu être enregistré : \(error.localizedDescription)" }
+    }
+    func ouvrir(_ g: TraceGardee) {
+        guard !calcul else { return }
+        bibliotheque = false; remarque = nil
+        activite = g.activite
+        changer(Etat(nom: g.nom, etapes: g.etapes, troncons: g.troncons, garde: g.id))
+        sauve = true
+        if let z = trace.emprise { cadrer?(z) }
+    }
+    func oublier(_ g: TraceGardee) {
+        do { try biblio.oublier(g.id) } catch { alerte = "Le tracé n'a pas pu être supprimé : \(error.localizedDescription)"; return }
+        if etat.garde == g.id { etat.garde = nil; sauve = false; garder() }
+        mesTraces = biblio.liste()
+    }
+
     // MARK: Fichiers
 
     static let types = [UTType(filenameExtension: "gpx"), UTType(filenameExtension: "fit")].compactMap { $0 }
@@ -178,7 +261,7 @@ final class ModeleTrace: ObservableObject {
         let p = NSSavePanel()
         p.nameFieldStringValue = nomFichier + "." + ext; p.allowedContentTypes = [UTType(filenameExtension: ext)].compactMap { $0 }
         guard p.runModal() == .OK, let u = p.url else { return }
-        do { try (ext == "gpx" ? trace.gpx() : trace.fit(activite)).write(to: u, options: .atomic) } catch { alerte = "Le fichier n'a pas pu être enregistré : \(error.localizedDescription)" }
+        do { try (ext == "gpx" ? trace.gpx() : trace.fit(activite, allure: allure)).write(to: u, options: .atomic) } catch { alerte = "Le fichier n'a pas pu être enregistré : \(error.localizedDescription)" }
     }
 
     var nomFichier: String { Fabrique.nomFichier(nom) }
@@ -186,7 +269,7 @@ final class ModeleTrace: ObservableObject {
     func envoyer(_ m: Modele) {
         guard pret, m.peutEnvoyerTrace else { return }
         let f = FileManager.default.temporaryDirectory.appendingPathComponent("mapaqui-\(UUID().uuidString).fit")
-        do { try trace.fit(activite).write(to: f) } catch { alerte = error.localizedDescription; return }
+        do { try trace.fit(activite, allure: allure).write(to: f) } catch { alerte = error.localizedDescription; return }
         envoye = false
         m.envoyerTrace(f, nom: nomFichier + ".fit") { [weak self] in self?.envoye = true }
     }

@@ -176,9 +176,9 @@ private struct BlocAction: View {
                 avancement(t, m.restant ?? "Ne débranche pas le câble", p)
             case .prete(let c):
                 note("checkmark.circle.fill", .green, "Carte prête, \(taille(c.octets))", m.dejaPresente
-                     ? "Une carte du même nom est déjà sur \(m.appareil.nom). Change le nom, ou supprime l'ancienne avec « Gérer »."
+                     ? "Une carte du même nom est déjà sur \(m.appareil.nom) : la nouvelle la remplacera."
                      : m.etatMontre == nil ? "Branche ta montre ou ton GPS vélo pour l'envoyer." : m.etatMontre?.marque == .polar ? "Cette carte est au format Garmin, une Polar ne peut pas la lire." : nil)
-                bouton("Envoyer \(m.appareil.a)", "arrow.down.to.line", actif: m.peutEnvoyer) { m.envoyer() }
+                bouton(m.dejaPresente ? "Remplacer sur \(m.appareil.nom)" : "Envoyer \(m.appareil.a)", "arrow.down.to.line", actif: m.peutEnvoyer) { m.envoyer() }
                 Button("Afficher le fichier dans le Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.fichier]) }
                     .buttonStyle(.link).frame(maxWidth: .infinity)
             case .envoi(_, let p):

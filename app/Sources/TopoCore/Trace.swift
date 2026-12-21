@@ -18,8 +18,16 @@ public enum Activite: String, CaseIterable, Codable, Sendable, Identifiable {
     public var id: String { rawValue }
     var sportFIT: UInt8 { self == .pied ? 17 : 2 } // randonnée, cyclisme
     var sousSportFIT: UInt8 { switch self { case .pied: 0; case .route: 7; case .vtt: 8 } }
-    /// Vitesse sur le plat (km/h) et montée (m/h), pour la durée estimée.
-    var allure: (plat: Double, montee: Double) { switch self { case .pied: (4.5, 500); case .route: (22, 800); case .vtt: (13, 550) } }
+    /// Rythme habituel, tant que l'utilisateur n'a pas donné le sien.
+    public var allure: Allure { switch self { case .pied: Allure(plat: 4.5, montee: 500); case .route: Allure(plat: 22, montee: 800); case .vtt: Allure(plat: 13, montee: 550) } }
+    /// Longueur proposée pour une boucle automatique, et la plus grande permise, en km.
+    public var boucle: (defaut: Double, max: Double) { switch self { case .pied: (10, 40); case .route: (50, 120); case .vtt: (25, 80) } }
+}
+
+/// Vitesse sur le plat (km/h) et montée (mètres par heure), pour la durée estimée.
+public struct Allure: Equatable, Codable, Sendable {
+    public var plat, montee: Double
+    public init(plat: Double, montee: Double) { self.plat = plat; self.montee = montee }
 }
 
 public struct Trace: Equatable, Sendable {
@@ -44,14 +52,32 @@ public struct Trace: Equatable, Sendable {
     }
 
     /// Secondes depuis le départ, pour chaque point. Le temps de montée s'ajoute à celui du plat.
-    public func temps(_ a: Activite) -> [Double] {
-        let v = a.allure.plat / 3.6, vm = a.allure.montee / 3600
+    public func temps(_ a: Allure) -> [Double] {
+        let v = max(0.5, a.plat) / 3.6, vm = max(50, a.montee) / 3600
         var t = 0.0
         return points.indices.map { i in
             if i > 0 { t += points[i - 1].distance(points[i]) / v + max(0, (points[i].ele ?? 0) - (points[i - 1].ele ?? points[i].ele ?? 0)) / vm }
             return t
         }
     }
+
+    /// Pente en %, lissée sur une centaine de mètres, pour chaque point. `nil` sans altitudes.
+    public var pentes: [Double]? {
+        guard denivele != nil else { return nil }
+        let c = cumul, e = points.map { $0.ele ?? 0 }
+        var a = 0, b = 0
+        return points.indices.map { i in
+            while c[i] - c[a] > 50 { a += 1 }
+            b = max(b, i)
+            while b < points.count - 1, c[b] - c[i] < 50 { b += 1 }
+            let d = c[b] - c[a]
+            return d > 1 ? (e[b] - e[a]) / d * 100 : 0
+        }
+    }
+    /// 0 : moins de 5 %, 1 : 5 à 10 %, 2 : 10 à 15 %, 3 : 15 à 20 %, 4 : 20 % et plus. Montée ou descente.
+    public static func classe(pente p: Double) -> Int { let x = abs(p); return x < 5 ? 0 : x < 10 ? 1 : x < 15 ? 2 : x < 20 ? 3 : 4 }
+    public static let couleursPentes = ["#2E9E4F", "#E8B90C", "#F07F1A", "#D62B1F", "#7A1030"]
+    public static let nomsPentes = ["moins de 5 %", "5 à 10 %", "10 à 15 %", "15 à 20 %", "20 % et plus"]
 
     public var emprise: Zone? {
         guard let o = points.map(\.lon).min(), let e = points.map(\.lon).max(), let s = points.map(\.lat).min(), let n = points.map(\.lat).max() else { return nil }
@@ -89,7 +115,7 @@ public struct Trace: Equatable, Sendable {
         return Data((s + "</trkseg></trk>\n</gpx>\n").utf8)
     }
 
-    public func fit(_ a: Activite) -> Data { FIT.ecrire(self, a) }
+    public func fit(_ a: Activite, allure: Allure? = nil) -> Data { FIT.ecrire(self, a, allure ?? a.allure) }
 }
 
 private final class LecteurGPX: NSObject, XMLParserDelegate {

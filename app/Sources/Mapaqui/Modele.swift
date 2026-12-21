@@ -98,6 +98,7 @@ final class Modele: ObservableObject {
         regions = Region.toutes(res)
         parId = Dictionary(uniqueKeysWithValues: regions.map { ($0.id, $0) })
         pretes = grande.pretes(regions)
+        fiches = FicheCarte.lire(dossier)
         montre = Montre(outil: (Bundle.main.executableURL ?? res).deletingLastPathComponent().appendingPathComponent("montre-mtp"),
                         volumes: URL(fileURLWithPath: env["TOPO_VOLUMES"] ?? "/Volumes")) // TOPO_VOLUMES : fausse montre pour les essais
         veille = Task { [weak self] in
@@ -124,7 +125,9 @@ final class Modele: ObservableObject {
     var nomValide: Bool { !nom.trimmingCharacters(in: .whitespaces).isEmpty }
     var peutCreer: Bool { !occupe && !tropGrande && nomValide && !(region != nil && etatRegion?.tropGrande == true) }
     var carte: CarteFaite? { switch phase { case .prete(let c), .envoyee(let c), .envoi(let c, _): c; default: nil } }
-    var peutEnvoyer: Bool { if case .prete = phase { etatMontre?.marque == .garmin && !dejaPresente } else { false } }
+    var peutEnvoyer: Bool { if case .prete = phase { etatMontre?.marque == .garmin } else { false } }
+    /// Réglages des cartes créées ici, par nom de fichier sur l'appareil.
+    @Published private(set) var fiches: [String: FicheCarte] = [:]
     var peutEnvoyerTrace: Bool { !occupe && etatMontre?.marque == .garmin }
     var dejaPresente: Bool { carte.map { c in etatMontre?.cartes.contains { $0.fichier == c.nomMontre } ?? false } ?? false }
     /// Les autres cartes ajoutées peuvent se superposer à la nôtre.
@@ -188,7 +191,8 @@ final class Modele: ObservableObject {
     func creer() {
         guard peutCreer else { return }
         phase = .creation(.donnees, 0)
-        let n = nom.trimmingCharacters(in: .whitespaces), z = zone, t = theme, o = options, f = fabrique, g = grande, r = region
+        let n = nom.trimmingCharacters(in: .whitespaces), z = zone, t = theme, o = options, f = fabrique, g = grande, r = region, d = dossier
+        let fiche = FicheCarte(nom: n, zone: r == nil ? z : nil, region: r?.id, theme: t.id, options: o)
         chrono = nil; restant = nil
         // Une grande carte peut durer des heures : le Mac ne doit pas s'endormir.
         let eveil = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Création d'une carte")
@@ -204,10 +208,24 @@ final class Modele: ObservableObject {
                 let c = if let r { try await g.creer(nom: n, region: r, theme: t, options: o, avancement: suivi) }
                     else { try await f.creer(nom: n, zone: z, theme: t, options: o, avancement: suivi) }
                 phase = .prete(c)
+                FicheCarte.garder(fiche, pour: c.nomMontre, dans: d); fiches = FicheCarte.lire(d)
             } catch is CancellationError { phase = .reglage }
             catch let e as URLError where e.code == .cancelled { phase = .reglage }
             catch { phase = .erreur(error.localizedDescription) }
         }
+    }
+
+    /// Reprend les réglages d'une carte déjà faite et la refait avec les données du jour.
+    func refaire(_ f: FicheCarte) {
+        guard !occupe else { return }
+        if let r = f.region { guard parId[r] != nil else { alerte = "Cette région n'existe plus dans Mapaqui."; return } }
+        gestion = false; onglet = .carte
+        if let r = f.region { etendue = .region; regionChoisie = r } else if let z = f.zone { etendue = .zone; zone = z; cadrer?(z) }
+        nom = f.nom
+        theme = Theme.tous.first { $0.id == f.theme } ?? theme
+        options = f.options
+        if let r = region { grande.oublier(r); etatRegion = nil }
+        creer()
     }
 
     func annuler() { travail?.cancel() }
@@ -218,11 +236,12 @@ final class Modele: ObservableObject {
         phase = .envoi(c, 0)
         chrono = nil; restant = nil
         let eveil = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Envoi à la montre")
-        let m = montre
+        let m = montre, ancienne = etatMontre?.cartes.first { $0.fichier == c.nomMontre && $0.modifiable }
         travail = Task {
             defer { ProcessInfo.processInfo.endActivity(eveil) }
             await attendreLiaison()
             do {
+                if let ancienne { try await m.supprimer(ancienne) } // même nom : la nouvelle version remplace l'ancienne
                 try await m.envoyer(c) { p in
                     Task { @MainActor [weak self] in if case .envoi = self?.phase { self?.phase = .envoi(c, p); self?.estimer("envoi", p) } }
                 }

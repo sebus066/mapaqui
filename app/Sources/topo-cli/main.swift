@@ -59,6 +59,46 @@ if a.count >= 3, a[1] == "lire" { // topo-cli lire <gpx ou fit>…
     }
     exit(0)
 }
+if a.count == 3, a[1] == "essais" { // topo-cli essais <dossier vide> : bibliothèque, fiches, pentes, rythme
+    let d = URL(fileURLWithPath: a[2]); var ok = true
+    func voir(_ c: Bool, _ n: String) { print(c ? "PASS" : "FAIL", n); ok = ok && c }
+    // 1 km plat, puis 1 km à 10 %, puis 500 m à 25 %
+    var p: [PointTrace] = []
+    for i in 0...100 { p.append(PointTrace(lat: 42.8 + Double(i) * 0.00009, lon: 2.5, ele: 100)) }
+    for i in 1...100 { p.append(PointTrace(lat: 42.809 + Double(i) * 0.00009, lon: 2.5, ele: 100 + Double(i))) }
+    for i in 1...50 { p.append(PointTrace(lat: 42.818 + Double(i) * 0.00009, lon: 2.5, ele: 200 + Double(i) * 2.5)) }
+    let t = Trace(nom: "Essai", points: p), pe = t.pentes!
+    voir(Trace.classe(pente: pe[50]) == 0 && Trace.classe(pente: pe[150]) == 1 && Trace.classe(pente: pe[230]) == 4 && Trace.classe(pente: -12) == 2, "classes de pente \(Int(pe[50])) \(Int(pe[150])) \(Int(pe[230]))")
+    let lent = t.temps(Allure(plat: 3, montee: 300)).last!, vite = t.temps(Allure(plat: 6, montee: 600)).last!
+    voir(abs(lent - 2 * vite) < 1 && abs(vite - (2.5 / 6 * 3600 + 225.0 / 600 * 3600)) < 30, "durée selon le rythme \(Int(vite)) s")
+    let b = Bibliotheque(dans: d)
+    voir(b.liste().isEmpty, "bibliothèque vide au départ")
+    var g = TraceGardee(nom: "Tour", activite: .vtt, etapes: [p[0], p[250]], troncons: [p])
+    try! b.garder(g)
+    voir(b.liste().map(\.id) == [g.id] && b.liste()[0].troncons == g.troncons && abs(g.distance - t.distance) < 1 && Int(g.montee!) == 225, "tracé rangé puis relu")
+    g.nom = "Tour du pic"; try! b.garder(g); try! b.garder(TraceGardee(nom: "Autre", activite: .pied, date: Date(timeIntervalSinceNow: -86400), etapes: [p[0]], troncons: [[p[0], p[1]]]))
+    voir(b.liste().map(\.nom) == ["Tour du pic", "Autre"], "même tracé mis à jour, le plus récent d'abord")
+    try! b.oublier(g.id); voir(b.liste().map(\.nom) == ["Autre"], "tracé supprimé")
+    try? "abîmé".write(to: b.dossier.appendingPathComponent("x.json"), atomically: true, encoding: .utf8)
+    voir(b.liste().count == 1, "fichier abîmé ignoré")
+    var o = Options(); o.equidistance = 20
+    FicheCarte.garder(FicheCarte(nom: "Fenouillèdes", zone: Zone(ouest: 2.44, sud: 42.76, est: 2.56, nord: 42.85), region: nil, theme: "trail", options: o, date: Date(timeIntervalSinceNow: -200 * 86400)), pour: "TM_Fenouilledes.img", dans: d)
+    FicheCarte.garder(FicheCarte(nom: "Andorre", zone: nil, region: "andorra", theme: "rando", options: Options()), pour: "TM_Andorre.img", dans: d)
+    let f = FicheCarte.lire(d)
+    voir(f.count == 2 && f["TM_Fenouilledes.img"]!.ancienne() && !f["TM_Andorre.img"]!.ancienne() && f["TM_Fenouilledes.img"]!.options.equidistance == 20 && f["TM_Andorre.img"]!.region == "andorra", "fiches de cartes et âge")
+    exit(ok ? 0 : 1)
+}
+if a.count == 7, a[1] == "boucle" { // topo-cli boucle <pied|route|vtt> <km> <cap> <lat,lon> <sortie sans extension> : boucle automatique
+    let act = a[2] == "route" ? Activite.route : a[2] == "vtt" ? .vtt : .pied, c = a[5].split(separator: ",").compactMap { Double($0) }, t0 = Date()
+    guard c.count == 2, let km = Double(a[3]), let cap = Double(a[4]) else { print("arguments"); exit(2) }
+    do {
+        guard let b = try await Chemins(cache: ProcessInfo.processInfo.environment["TOPO_CACHE"].map { URL(fileURLWithPath: $0) }).boucle(depuis: PointTrace(lat: c[0], lon: c[1]), distance: km * 1000, cap: cap, act) else { print("AUCUNE"); exit(1) }
+        let t = Trace(nom: "Boucle", points: TraceGardee.points(b.troncons))
+        try t.gpx().write(to: URL(fileURLWithPath: a[6] + ".gpx"))
+        print("OK", Int(t.distance), "m,", b.etapes.count, "étapes,", Int(Date().timeIntervalSince(t0)), "s")
+    } catch { print("ERREUR", error.localizedDescription); exit(1) }
+    exit(0)
+}
 if a.count >= 6, a[1] == "trace" { // topo-cli trace <pied|route|vtt> <sortie sans extension> <lat,lon> <lat,lon>… : tracé sur les chemins
     do {
         let act = a[2] == "route" ? Activite.route : a[2] == "vtt" ? .vtt : .pied, c = Chemins(), t0 = Date()
@@ -70,7 +110,7 @@ if a.count >= 6, a[1] == "trace" { // topo-cli trace <pied|route|vtt> <sortie sa
         }
         let t = Trace(nom: "Tour d'essai é&<", points: try await Chemins.altitudes(Chemins.affiner(p)))
         try t.gpx().write(to: URL(fileURLWithPath: a[3] + ".gpx")); try t.fit(act).write(to: URL(fileURLWithPath: a[3] + ".fit"))
-        print("OK", Int(t.distance), "m", t.denivele as Any, Int(t.temps(act).last!), "s")
+        print("OK", Int(t.distance), "m", t.denivele as Any, Int(t.temps(act.allure).last!), "s")
         for x in [".gpx", ".fit"] { let l = try Trace.lire(URL(fileURLWithPath: a[3] + x)).trace; print(x, l.nom, l.points.count, Int(l.distance), l.denivele as Any) }
         exit(0)
     } catch { print("ERREUR \(error.localizedDescription)"); exit(1) }

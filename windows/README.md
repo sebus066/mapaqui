@@ -6,7 +6,7 @@ La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMa
 
 ## Installer
 
-1. Télécharge `Mapaqui-0.5.0-Windows-x64-setup.exe` depuis la [version 0.5.0](https://github.com/sebus066/mapaqui/releases/tag/v0.5.0).
+1. Télécharge le fichier `Mapaqui-…-Windows-x64-setup.exe` de la [dernière version](https://github.com/sebus066/mapaqui/releases/latest).
 2. Ouvre-le. L'application n'est pas signée : Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 3. L'installation se fait pour ton compte seulement, sans mot de passe administrateur.
 
@@ -32,6 +32,7 @@ Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles rest
 | Même carte que sur Mac | Andorre faite sous Windows et sur Mac à partir des mêmes données : même taille, relief identique. Pareil pour Chypre, avec ce moteur sur Mac. Les petits écarts restants existent aussi entre deux fabrications de l'app Mac |
 | Styles et choix d'éléments | 340 fichiers identiques à ceux du Mac |
 | Tracés et fonds de carte | Fenêtre ouverte sur Mac avec un faux Edge : dessin, modification, export, import, envoi, liste, suppression, tous les fonds. Le même départ et la même arrivée, à pied, donnent le même tracé que l'app Mac. Sous Windows : un tracé en ligne droite dessiné, envoyé au faux Edge, retrouvé puis supprimé. Le calcul d'un chemin, l'import et l'export n'y ont pas été essayés |
+| Boucle, rythme, pentes, Mes tracés, Refaire | Boucle automatique calculée par ce moteur : même résultat que l'app Mac au même départ (9,95 km pour 10 demandés). Fenêtre ouverte avec un faux moteur : boucle proposée puis une autre, rythme changé, pentes en couleur, tracé rangé, rouvert, supprimé, cartes datées. Sous Windows : rythme, pentes et Mes tracés sur un tracé en ligne droite, puis une carte refaite et remplacée sur le faux Edge |
 | Application installée | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
 | Mise à jour | L'application installée trouve une fausse version plus récente, la télécharge, se fait remplacer et se rouvre |
 | Appareil monté comme une clé USB | Faux Edge sur un disque virtuel |

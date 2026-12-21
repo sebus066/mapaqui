@@ -145,7 +145,7 @@ fn faux_disque() {
     assert_eq!(l, ["D1234567A.img", "GMAPPROM.IMG", "GarminDevice.xml", "gmapbmap.img"]);
 }
 
-fn parcours(nom: &str) -> Vec<u8> { fit::ecrire(&Trace { nom: nom.into(), points: (0..50).map(|i| Point { lat: 42.8 + i as f64 * 1e-3, lon: 2.5, ele: Some(300.0 + i as f64) }).collect() }, Activite::Vtt) }
+fn parcours(nom: &str) -> Vec<u8> { fit::ecrire(&Trace { nom: nom.into(), points: (0..50).map(|i| Point { lat: 42.8 + i as f64 * 1e-3, lon: 2.5, ele: Some(300.0 + i as f64) }).collect() }, Activite::Vtt, Activite::Vtt.allure()) }
 
 /// Les mêmes gestes en MTP et sur disque. `ecrire` change un fichier sur l'appareil, dans le dos de l'application.
 fn cycle_des_traces(m: &Appareils, ecrire: &dyn Fn(&str, Option<Vec<u8>>), lire: &dyn Fn(&str) -> Option<Vec<u8>>) {

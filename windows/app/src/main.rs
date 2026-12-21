@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
-use topo_coeur::{appareil::*, chemins::{self, Chemins}, fabrique, fit, grande::*, maj::{self, MiseAJour}, options::*, outils, theme::THEMES, trace::*, zone::Zone, CarteFaite, Souci, Suivi};
+use topo_coeur::{appareil::*, bibliotheque::{Bibliotheque, FicheCarte, TraceGardee}, chemins::{self, Chemins}, fabrique, fit, grande::*, maj::{self, MiseAJour}, options::*, outils, theme::THEMES, trace::*, zone::Zone, CarteFaite, Souci, Suivi};
 
 mod tuiles;
 
@@ -113,6 +113,7 @@ async fn creer(app: AppHandle, a: Etat_<'_>, demande: Demande) -> Rep<CarteFaite
             Some(id) => a.grande().creer(nom, a.region(id)?, theme, &demande.options, &s),
             None => fabrique::creer(&a.ressources, &a.travail, nom, &demande.zone, theme, &demande.options, &s),
         }.map_err(dire)?;
+        FicheCarte::new(nom, demande.region.is_none().then_some(demande.zone), demande.region.clone(), &demande.theme, &demande.options).garder(&c.nom_montre, &a.travail);
         *a.carte.lock().unwrap() = Some(c.clone());
         Ok(c)
     }).await
@@ -150,8 +151,16 @@ async fn echange(app: AppHandle, a: Arc<App>, f: impl FnOnce(&App, Av) -> topo_c
 #[tauri::command]
 async fn envoyer(app: AppHandle, a: Etat_<'_>) -> Rep<()> {
     let c = a.carte.lock().unwrap().clone().ok_or_else(|| json!({ "message": "Aucune carte à envoyer." }))?;
-    echange(app, a.inner().clone(), move |a, av| a.appareils.envoyer(&c, &a.annule, av)).await
+    echange(app, a.inner().clone(), move |a, av| {
+        // Même nom : la nouvelle version remplace l'ancienne.
+        if let Some(x) = a.appareils.etat()?.and_then(|e| e.cartes.into_iter().find(|x| x.fichier == c.nom_montre)) { a.appareils.supprimer(&x)? }
+        a.appareils.envoyer(&c, &a.annule, av)
+    }).await
 }
+
+/// Réglages des cartes créées ici, par nom de fichier sur l'appareil.
+#[tauri::command]
+fn fiches(a: Etat_) -> std::collections::BTreeMap<String, FicheCarte> { FicheCarte::lire(&a.travail) }
 
 /// La page a déjà demandé confirmation ; le moteur refuse les fonds Garmin quoi qu'il arrive.
 #[tauri::command]
@@ -240,6 +249,40 @@ async fn troncon(a: Etat_<'_>, demande: Troncon) -> Rep<Value> {
         Ok(json!({ "points": p, "remarque": remarque }))
     }).await
 }
+#[derive(Deserialize)]
+struct DemandeBoucle { depart: Point, km: f64, cap: f64, activite: Activite }
+
+/// Boucle de la longueur voulue depuis le départ, avec l'altitude du terrain.
+#[tauri::command]
+async fn boucle(a: Etat_<'_>, demande: DemandeBoucle) -> Rep<Value> {
+    let a = a.inner().clone();
+    ailleurs(move || {
+        let (d, stop) = (demande, a.nouveau_calcul());
+        let km = d.km.clamp(2.0, d.activite.boucle().1);
+        let Some((etapes, troncons)) = a.chemins.boucle(d.depart, km * 1000.0, d.cap, d.activite, &stop).map_err(dire)? else { return Ok(json!({ "etapes": null })) };
+        let mut remarque = None;
+        let mut t = Vec::new();
+        for x in troncons {
+            let p = chemins::affiner(&x);
+            t.push(match chemins::altitudes(&p, Some(&a.travail.join("altitudes")), &stop) {
+                Ok(q) => q,
+                Err(Souci::Annule) => return Err(dire(Souci::Annule)),
+                Err(_) => { remarque = Some("Le relief ne répond pas : pas d'altitude sur ce tracé."); p }
+            });
+        }
+        Ok(json!({ "etapes": etapes, "troncons": t, "remarque": remarque }))
+    }).await
+}
+
+// Mes tracés, rangés sur le PC
+
+#[tauri::command]
+fn mes_traces(a: Etat_) -> Vec<TraceGardee> { Bibliotheque::dans(&a.travail).liste() }
+#[tauri::command]
+fn garder_gardee(a: Etat_, trace: TraceGardee) -> Rep<TraceGardee> { let t = trace.completer(); Bibliotheque::dans(&a.travail).garder(&t).map_err(dire)?; Ok(t) }
+#[tauri::command]
+fn oublier_gardee(a: Etat_, id: String) -> Rep<()> { Bibliotheque::dans(&a.travail).oublier(&id).map_err(dire) }
+
 #[tauri::command]
 fn arreter_trace(a: Etat_) { a.calcul.lock().unwrap().store(true, Ordering::SeqCst) }
 
@@ -262,13 +305,13 @@ async fn enregistrer(app: &AppHandle, nom: &str, genre: &str, contenu: Vec<u8>) 
     std::fs::write(f, contenu).map_err(|e| json!({ "message": format!("Le fichier n'a pas pu être enregistré : {e}") }))
 }
 #[tauri::command]
-async fn exporter_trace(app: AppHandle, trace: Trace, activite: Activite, genre: String) -> Rep<()> {
-    let d = if genre == "gpx" { trace.gpx() } else { fit::ecrire(&trace, activite) };
+async fn exporter_trace(app: AppHandle, trace: Trace, activite: Activite, allure: Option<Allure>, genre: String) -> Rep<()> {
+    let d = if genre == "gpx" { trace.gpx() } else { fit::ecrire(&trace, activite, allure.unwrap_or(activite.allure())) };
     enregistrer(&app, &trace.nom, &genre, d).await
 }
 #[tauri::command]
-async fn envoyer_trace(app: AppHandle, a: Etat_<'_>, trace: Trace, activite: Activite) -> Rep<()> {
-    echange(app, a.inner().clone(), move |a, av| a.appareils.envoyer_trace(&fit::ecrire(&trace, activite), &format!("{}.fit", fabrique::nom_fichier(&trace.nom)), &a.annule, av)).await
+async fn envoyer_trace(app: AppHandle, a: Etat_<'_>, trace: Trace, activite: Activite, allure: Option<Allure>) -> Rep<()> {
+    echange(app, a.inner().clone(), move |a, av| a.appareils.envoyer_trace(&fit::ecrire(&trace, activite, allure.unwrap_or(activite.allure())), &format!("{}.fit", fabrique::nom_fichier(&trace.nom)), &a.annule, av)).await
 }
 
 /// Relit les parcours de l'appareil. L'avancement part sous le nom « lecture ».
@@ -394,10 +437,11 @@ fn main() {
             let travail = env("TOPO_DONNEES").unwrap_or(app.path().local_data_dir()?.join(if cfg!(windows) { "Mapaqui Cartes" } else { "Mapaqui Essai Windows" }));
             std::fs::create_dir_all(&travail)?;
             nettoyer(&travail);
+            let chemins = Chemins::avec_cache(&travail);
             app.manage(Arc::new(App {
                 regions: Region::toutes(&ressources), ressources: sans_prefixe(ressources), travail,
                 appareils: Appareils::new(env("TOPO_VOLUMES"), if env("TOPO_VOLUMES").is_some() { Box::new(|| Ok(None)) } else { mtp_du_systeme() }),
-                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None), chemins: Chemins::default(), calcul: Default::default(), traces: Default::default(), maj: Default::default(),
+                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None), chemins, calcul: Default::default(), traces: Default::default(), maj: Default::default(),
             }));
             Ok(())
         })
@@ -406,7 +450,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![demarrer, garder_options, region, regions_pretes, etat_region, oublier_region, creer, annuler, appareil, envoyer, supprimer,
             choisir_copie, sauvegarder, choisir_carte, ajouter, chercher, montrer_fichier, ouvrir_site, quitter,
-            garder_trace, troncon, arreter_trace, altitudes, importer_trace, exporter_trace, envoyer_trace, traces, ouvrir_trace, sauvegarder_trace, supprimer_traces, choisir_traces, ajouter_traces, chercher_maj, installer_maj])
+            garder_trace, troncon, arreter_trace, altitudes, importer_trace, exporter_trace, envoyer_trace, traces, ouvrir_trace, sauvegarder_trace, supprimer_traces, choisir_traces, ajouter_traces, chercher_maj, installer_maj,
+            fiches, boucle, mes_traces, garder_gardee, oublier_gardee])
         .run(contexte)
         .expect("la fenêtre n'a pas pu s'ouvrir");
 }
@@ -421,7 +466,7 @@ fn nettoyer(travail: &Path) {
     }
     let _ = std::fs::remove_dir_all(travail.join("maj")); // installateur de la mise à jour précédente
     // Images de fond et altitudes plus revues depuis trois mois.
-    for e in ["fond", "altitudes"].iter().flat_map(|d| std::fs::read_dir(travail.join(d)).into_iter().flatten().flatten()) {
+    for e in ["fond", "altitudes", "chemins-1"].iter().flat_map(|d| std::fs::read_dir(travail.join(d)).into_iter().flatten().flatten()) {
         if e.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a.as_secs() > 90 * 86400) { let _ = std::fs::remove_file(e.path()); }
     }
 }

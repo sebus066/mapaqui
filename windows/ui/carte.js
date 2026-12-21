@@ -13,7 +13,7 @@ const Carte = (() => {
     satellite: { nom: 'Satellite', detail: 'Satellite', natif: 14, credit: `${lien('eox', 'Sentinel-2 cloudless')} par EOX, données Copernicus modifiées 2016` },
   };
   const BALISES = { hiking: 'Randonnée (GR, PR…)', cycling: 'Vélo (véloroutes)', mtb: 'VTT' };
-  let coucheBalises, traits, etapes = [], rondSurvol, gestes = {};
+  let coucheBalises, traits, morceaux, etapes = [], rondSurvol, gestes = {};
   let carte, couche, svg, etat = { zone: null, contours: null, actif: true, alerte: false }, changement = () => {};
 
   function ouvrir(z, f) {
@@ -49,13 +49,24 @@ const Carte = (() => {
 
   const ici = p => [p.lat, p.lon];
   function tracer(x) {
-    if (!x) { traits?.forEach(l => l.remove()); etapes.forEach(e => e.remove()); survoler(null); traits = null; etapes = []; carte.doubleClickZoom.enable(); carte.getContainer().classList.remove('dessin'); return; }
+    if (!x) { traits?.forEach(l => l.remove()); morceaux?.remove(); etapes.forEach(e => e.remove()); survoler(null); traits = null; morceaux = null; etapes = []; carte.doubleClickZoom.enable(); carte.getContainer().classList.remove('dessin'); return; }
     if (!traits) {
       traits = [['#fff', 8], ['#c4007a', 4.5]].map(([color, weight]) => L.polyline([], { color, weight, opacity: 1, interactive: false }).addTo(carte));
       carte.doubleClickZoom.disable();
       carte.getContainer().classList.add('dessin');
     }
     traits.forEach(l => l.setLatLngs(x.points.map(ici)));
+    // Pentes en couleur : le trait du tracé est remplacé par des morceaux de la couleur de leur pente.
+    morceaux?.remove(); morceaux = null;
+    traits[1].setStyle({ opacity: x.couleurs ? 0 : 1 });
+    if (x.couleurs) {
+      morceaux = L.layerGroup().addTo(carte);
+      for (let d = 0, i = 1; i <= x.couleurs.length; i++) {
+        if (i < x.couleurs.length && x.couleurs[i] === x.couleurs[d]) continue;
+        L.polyline(x.points.slice(d, i + 1).map(ici), { color: x.couleurs[d], weight: 4.5, opacity: 1, interactive: false }).addTo(morceaux);
+        d = i;
+      }
+    }
     etapes.forEach(e => e.remove());
     const n = x.etapes.length - 1;
     etapes = x.etapes.map((p, i) => {

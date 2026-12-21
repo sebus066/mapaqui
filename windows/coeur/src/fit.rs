@@ -1,5 +1,5 @@
 //! Format FIT de Garmin : écriture d'un parcours (« course »), lecture d'un parcours ou d'une activité.
-use crate::trace::{tout_ou_rien, Activite, Point, Trace};
+use crate::trace::{tout_ou_rien, Activite, Allure, Point, Trace};
 use crate::{Res, Souci};
 
 const EPOQUE: u64 = 631_065_600; // 31 décembre 1989, 0 h UTC
@@ -12,7 +12,7 @@ pub fn crc(d: &[u8]) -> u16 {
 
 pub fn est_fit(d: &[u8]) -> bool { d.len() > 12 && &d[8..12] == b".FIT" }
 
-pub fn ecrire(t: &Trace, a: Activite) -> Vec<u8> {
+pub fn ecrire(t: &Trace, a: Activite, allure: Allure) -> Vec<u8> {
     let mut d: Vec<u8> = Vec::new();
     macro_rules! n { ($($x:expr),*) => { $( d.extend_from_slice(&$x.to_le_bytes()); )* } }
     /// Définition : numéro local, message, champs (numéro, taille, type).
@@ -24,7 +24,7 @@ pub fn ecrire(t: &Trace, a: Activite) -> Vec<u8> {
     }
     let demi = |x: f64| (x * DEMI).round() as i32; // une conversion trop grande s'arrête à la limite
     let debut = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_secs().saturating_sub(EPOQUE)).unwrap_or(0) as u32;
-    let (temps, cumul, den) = (t.temps(a), t.cumul(), t.denivele());
+    let (temps, cumul, den) = (t.temps(allure), t.cumul(), t.denivele());
     let duree = temps.last().copied().unwrap_or(0.0).ceil() as u32;
 
     def(&mut d, 0, 0, &[[0, 1, 0x00], [1, 2, 0x84], [2, 2, 0x84], [3, 4, 0x8C], [4, 4, 0x86]]);
