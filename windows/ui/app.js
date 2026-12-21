@@ -32,7 +32,7 @@ const presser = (boite, v) => boite.querySelectorAll('button').forEach(b => b.se
 // MARK: État
 
 const m = {
-  nom: 'Fenouillèdes', zone: { ouest: 2.440, sud: 42.765, est: 2.565, nord: 42.855 }, theme: null, options: null, fond: 'plan', etendue: 'zone', idRegion: 'france',
+  nom: 'Fenouillèdes', zone: { ouest: 2.440, sud: 42.765, est: 2.565, nord: 42.855 }, theme: null, options: null, fond: 'osm', balises: null, onglet: 'carte', ongletGestion: 'cartes', etendue: 'zone', idRegion: 'france',
   region: null, etatRegion: null, pretes: [], phase: { n: 'reglage' }, liaison: { n: 'recherche' }, restant: null, choix: new Set(), ouverts: new Set(['Chemins et itinéraires']),
 };
 let infos, parId, avantVaste = null, chrono = null;
@@ -76,7 +76,7 @@ async function changerEtendue() {
   // 20 m par défaut pour un grand pays (taille du fichier) ; on rend ensuite le réglage d'avant.
   if (m.region?.vaste) { if (avantVaste === null) { avantVaste = m.options.equidistance; m.options.equidistance = Math.max(20, avantVaste); } }
   else if (avantVaste !== null) { m.options.equidistance = avantVaste; avantVaste = null; }
-  Carte.montrer(m.region?.emprise ?? m.zone);
+  if (m.onglet === 'carte') Carte.montrer(m.region?.emprise ?? m.zone);
   toutAfficher();
   if (enRegion()) actualiserRegion();
 }
@@ -128,7 +128,8 @@ listen('avancement', ({ payload: v }) => {
     if (i > j || (i === j && v.p > f.p)) { Object.assign(f, { etape: v.etape, titre: v.titre, p: v.p }); estimer(v.etape, v.p); }
   } else if ((f.n === 'envoi' || f.n === 'transfert') && !v.etape) { f.p = v.p; estimer(f.n, v.p); }
   else return;
-  afficherAction(); pied();
+  if (m.onglet === 'carte' || f.n === 'transfert') afficherAction();
+  pied();
 });
 
 /** Un échange avec l'appareil à la fois ; on revient ensuite à l'état précédent, ou à `apres`. */
@@ -142,6 +143,7 @@ async function echange(phase, commande, args, apres) {
   m.phase = ok && apres ? apres : avant;
   toutAfficher();
   await actualiserMontre();
+  if ($('#gestion').open) lireTraces();
   return ok;
 }
 function envoyer() { if (peutEnvoyer()) { const c = m.phase.c; echange({ n: 'envoi', c }, 'envoyer', {}, { n: 'envoyee', c }); } }
@@ -164,7 +166,8 @@ async function actualiserMontre() {
     let l;
     try { const e = await invoke('appareil'); l = e ? { n: 'presente', e } : { n: 'absente' }; } catch (e) { l = { n: 'souci', t: e?.message ?? String(e) }; }
     lecture = false;
-    if (JSON.stringify(l) !== JSON.stringify(m.liaison)) { m.liaison = l; toutAfficher(); }
+    if (JSON.stringify(l) !== JSON.stringify(m.liaison)) { m.liaison = l; if (!l.e) { surMontre = { n: 'lecture', p: 0 }; choixTraces.clear(); } toutAfficher(); }
+    if (l.e && $('#gestion').open && surMontre.n === 'lecture') lireTraces();
   }
   clearTimeout(minuterie);
   // Une fois l'appareil trouvé, on le laisse tranquille plus longtemps.
@@ -192,10 +195,13 @@ function erreur(e) { demander('Un problème est survenu', e?.message ?? String(e
 
 let themeDessine = '';
 function toutAfficher() {
-  const oc = occupe(), r = enRegion();
+  const oc = occupe(), r = enRegion(), dessin = m.onglet === 'trace';
+  presser($('#onglet'), m.onglet);
+  $('#reglages').hidden = dessin; $('#tracage').hidden = !dessin;
+  $('#bouton-fond span').textContent = `Fond : ${Carte.FONDS[m.fond].nom}`;
   $('#panneau').classList.toggle('occupe', oc);
   $('#reglages').inert = oc;
-  presser($('#etendue'), m.etendue); presser($('#fond'), m.fond); presser($('#equidistance'), m.options.equidistance);
+  presser($('#etendue'), m.etendue); presser($('#equidistance'), m.options.equidistance);
   $('#bouton-region').hidden = !r;
   if (r) { $('#bouton-region b').textContent = parId[m.idRegion].nom; $('#bouton-region small').textContent = situation(parId[m.idRegion]); }
   $('#info-etendue').replaceChildren(...infoEtendue());
@@ -215,9 +221,10 @@ function toutAfficher() {
     afficherGroupes();
   }
 
-  Carte.regler({ zone: m.zone, contours: r ? m.region?.contours ?? [] : null, actif: !oc, alerte: tropGrande() });
-  $('#cadre-ici').hidden = r; $('#cadre-ici').disabled = oc; $('#recherche input').disabled = oc;
+  Carte.regler({ zone: dessin ? null : m.zone, contours: r ? m.region?.contours ?? [] : null, actif: !oc, alerte: tropGrande() });
+  $('#cadre-ici').hidden = r || dessin; $('#cadre-ici').disabled = oc; $('#recherche input').disabled = oc && !dessin;
   const et = $('#etiquette'), trop = tropGrande();
+  et.hidden = dessin;
   et.classList.toggle('trop', trop);
   et.textContent = r ? parId[m.idRegion].nom : trop ? `Zone trop grande : ${Math.floor(surface(m.zone)).toLocaleString('fr-FR')} km², ${infos.surfaceMax} km² au maximum` : `${km(largeurKm(m.zone))} × ${km(hauteurKm(m.zone))} km  ·  ${Math.floor(surface(m.zone))} km²`;
   afficherAppareil(); afficherAction(); afficherGestion();
@@ -259,7 +266,7 @@ function afficherAppareil() {
     presente: e && [e.genre, 'vert', e.modele, e.afficheDesCartes ? `En USB, ${taille(e.libre)} libres` : "Aucun fond Garmin trouvé : ce modèle n'affiche peut-être pas les cartes"],
   }[l.n];
   $('#appareil').replaceChildren(icone(i, cl), h('div', {}, h('b', {}, t), h('small', {}, d)),
-    ...(e ? [h('button.bouton.mini', { id: 'gerer', title: `Voir, sauvegarder et supprimer les cartes ${nomme(2)}`, onclick: ouvrirGestion }, 'Gérer')] : []));
+    ...(e ? [h('button.bouton.mini', { id: 'gerer', title: `Voir, sauvegarder et supprimer les cartes et les tracés ${nomme(2)}`, onclick: ouvrirGestion }, 'Gérer')] : []));
 }
 
 const bouton = (t, i, actif, f) => h('button.bouton.principal', { disabled: !actif, onclick: f }, icone(i), t);
@@ -270,6 +277,7 @@ const encore = () => m.restant ? `  ·  ${m.restant}` : '';
 const annulerTravail = () => h('button.bouton', { onclick: e => { e.target.disabled = true; invoke('annuler'); } }, 'Annuler');
 
 function afficherAction() {
+  if (m.onglet === 'trace') { $('#action').dataset.n = 'trace'; return $('#action').replaceChildren(...actionTrace()); }
   const f = m.phase, e = etatMontre(), l = [];
   if (e?.marque === 'polar' && !occupe()) l.push(h('p.aide', {}, "Les Polar n'acceptent que les cartes de Polar Flow. Télécharge-la sur leur site, puis envoie-la d'ici."),
     h('div.cote', {}, h('button.bouton', { onclick: () => invoke('ouvrir_site', { site: 'polar' }) }, 'Ouvrir Polar Flow'), h('button.bouton', { onclick: () => ajouter(true) }, 'Envoyer un fichier…')));
@@ -299,14 +307,16 @@ function afficherAction() {
 
 // MARK: Cartes de l'appareil
 
-function ouvrirGestion() { m.choix.clear(); $('#gestion').showModal(); afficherGestion(); }
+function ouvrirGestion() { m.choix.clear(); choixTraces.clear(); m.ongletGestion = m.onglet === 'trace' ? 'traces' : 'cartes'; $('#gestion').showModal(); afficherGestion(); lireTraces(); }
+const surTraces = () => m.ongletGestion === 'traces' && etatMontre()?.marque === 'garmin';
+function choisirOngletGestion(v) { m.ongletGestion = v; afficherGestion(); document.querySelector(`#onglet-gestion [data-v=${v}]`)?.focus(); }
 const selection = () => etatMontre()?.cartes.filter(c => c.modifiable && m.choix.has(c.fichier)) ?? [];
 
 function afficherGestion() {
   const d = $('#gestion');
   if (!d.open) return;
   const e = etatMontre(), haut = d.querySelector('.corps')?.scrollTop ?? 0;
-  if (!e) return d.replaceChildren(h('div.vide', {}, icone('cable'), h('b', {}, 'Aucun appareil branché'), 'Branche ta montre ou ton GPS vélo avec son câble USB pour gérer ses cartes.'), h('footer', {}));
+  if (!e) return d.replaceChildren(h('div.vide', {}, icone('cable'), h('b', {}, 'Aucun appareil branché'), 'Branche ta montre ou ton GPS vélo avec son câble USB pour gérer ses cartes et ses tracés.'), h('footer', {}));
   const garmin = e.marque === 'garmin', total = Math.max(1, e.capacite), cartes = e.cartes.reduce((s, c) => s + c.octets, 0), autre = Math.max(0, total - e.libre - cartes);
   const tri = l => l.sort((a, b) => b.octets - a.octets);
   const ajoutees = tri(e.cartes.filter(c => !garmin || c.modifiable)), fonds = tri(e.cartes.filter(c => garmin && !c.modifiable));
@@ -314,8 +324,9 @@ function afficherGestion() {
   d.replaceChildren(
     h('header', {}, h('div', {}, h('h3', {}, e.modele), h('span.gris', {}, `${taille(e.libre)} libres sur ${taille(e.capacite)}`)),
       h('div.place', { role: 'img', 'aria-label': `Cartes : ${taille(cartes)}. Autres données : ${taille(autre)}.` }, h('i', { style: part(cartes) }), h('i', { style: part(autre) })),
-      h('div.legende', {}, h('span', {}, h('i', { style: 'background:var(--accent)' }), `Cartes ${taille(cartes)}`), h('span', {}, h('i', { style: 'background:var(--second)' }), `Autres données ${taille(autre)}`))),
-    h('div.corps', {}, h('h4', {}, garmin ? 'Cartes ajoutées' : 'Fichiers de la montre'), ajoutees.length ? ajoutees.map(c => fiche(c, garmin)) : h('p.gris', {}, 'Aucune carte ajoutée sur cet appareil.'),
+      h('div.legende', {}, h('span', {}, h('i', { style: 'background:var(--accent)' }), `Cartes ${taille(cartes)}`), h('span', {}, h('i', { style: 'background:var(--second)' }), `Autres données ${taille(autre)}`)),
+      garmin && h('div.segments', { id: 'onglet-gestion', role: 'group', 'aria-label': 'Afficher' }, [['cartes', 'Cartes'], ['traces', 'Tracés']].map(([v, n]) => h('button', { 'data-v': v, 'aria-pressed': String((v === 'traces') === surTraces()), onclick: () => choisirOngletGestion(v) }, n)))),
+    surTraces() ? h('div.corps', {}, corpsTraces()) : h('div.corps', {}, h('h4', {}, garmin ? 'Cartes ajoutées' : 'Fichiers de la montre'), ajoutees.length ? ajoutees.map(c => fiche(c, garmin)) : h('p.gris', {}, 'Aucune carte ajoutée sur cet appareil.'),
       fonds.length > 0 && [h('h4', {}, "Fonds Garmin d'origine, protégés"), fonds.map(c => fiche(c, garmin))]),
     h('footer', {}));
   d.querySelector('.corps').scrollTop = haut;
@@ -336,6 +347,13 @@ function pied() {
   const p = $('#gestion footer');
   if (!p) return;
   if (m.phase.n === 'transfert') return p.replaceChildren(avance(m.phase.t, 'Ne débranche pas le câble' + encore(), m.phase.p));
+  if (surTraces()) {
+    const n = selectionTraces().length;
+    return p.replaceChildren(h('div.rang', {},
+      h('button.bouton', { id: 'ajouter-traces', disabled: !peutEnvoyerTrace(), title: 'Envoyer un tracé GPX ou FIT déjà présent sur le PC', onclick: ajouterTraces }, 'Ajouter un fichier…'), h('span'),
+      h('button.bouton', { onclick: () => $('#gestion').close() }, 'Fermer'),
+      h('button.bouton.danger', { id: 'supprimer', disabled: !n || occupe(), onclick: supprimerTraces }, n > 1 ? `Supprimer (${n})` : 'Supprimer')));
+  }
   const s = selection();
   p.replaceChildren(h('div.rang', {},
     etatMontre()?.marque === 'garmin' && h('button.bouton', { disabled: occupe(), title: 'Envoyer une carte .img déjà présente sur le PC', onclick: () => ajouter(false) }, 'Ajouter un fichier…'), h('span'),
@@ -400,10 +418,34 @@ function chercher() {
 function choisirLieu(r) {
   const dLat = 5 / 110.57, dLon = 5 / (111.32 * Math.cos(r.lat * Math.PI / 180));
   $('#recherche input').value = ''; chercher();
+  if (m.onglet === 'trace') { const d = 2 / 111; return Carte.montrer({ ouest: r.lon - d, est: r.lon + d, sud: r.lat - d, nord: r.lat + d }); } // on déplace la vue, sans toucher à la carte en préparation
   m.zone = { ouest: r.lon - dLon, sud: r.lat - dLat, est: r.lon + dLon, nord: r.lat + dLat };
   m.etendue = 'zone'; m.nom = r.nom;
   changerEtendue();
 }
+
+// MARK: Onglets et fond de carte
+
+/** Les sentiers se voient mieux sur le fond topo : on l'affiche en ouvrant les tracés. */
+function changerOnglet(v, cadrer = true) {
+  if (v === m.onglet) return;
+  m.onglet = v;
+  const topo = v === 'trace';
+  if (m.fond === (topo ? 'osm' : 'topo')) changerFond(topo ? 'topo' : 'osm');
+  if (topo) afficherTrace(); else Carte.tracer(null);
+  toutAfficher();
+  const z = topo ? empriseT() : m.region?.emprise ?? m.zone;
+  if (cadrer && z) Carte.montrer(z);
+}
+function changerFond(v) { m.fond = v; Carte.fond(v); $('#bouton-fond span').textContent = `Fond : ${Carte.FONDS[v].nom}`; afficherChoixFond(); }
+function changerBalises(v) { m.balises = v; Carte.balises(v); afficherChoixFond(); }
+function afficherChoixFond() {
+  const ligne = (n, actif, cle, f) => h('button', { role: 'radio', 'aria-checked': String(actif), 'data-v': cle, onclick: f }, icone('coche'), n);
+  $('#choix-fond').replaceChildren(
+    h('h4', { id: 'titre-fond' }, 'Fond de carte'), h('div', { role: 'radiogroup', 'aria-labelledby': 'titre-fond' }, Object.entries(Carte.FONDS).map(([k, x]) => ligne(x.detail, k === m.fond, k, () => changerFond(k)))),
+    h('h4', { id: 'titre-balises' }, 'Itinéraires balisés par-dessus'), h('div', { role: 'radiogroup', 'aria-labelledby': 'titre-balises' }, ligne('Aucun', !m.balises, 'aucun', () => changerBalises(null)), Object.entries(Carte.BALISES).map(([k, n]) => ligne(n, k === m.balises, k, () => changerBalises(k)))));
+}
+function ouvrirFond(o) { $('#choix-fond').hidden = !o; $('#bouton-fond').setAttribute('aria-expanded', String(o)); }
 
 // MARK: Démarrage
 
@@ -416,7 +458,10 @@ async function demarrer() {
   const segments = (s, f) => $(s).onclick = e => { const v = e.target.dataset.v; if (v) f(v); };
   segments('#etendue', v => { if (v !== m.etendue) { m.etendue = v; changerEtendue(); } });
   segments('#equidistance', v => { options(o => o.equidistance = Number(v)); });
-  segments('#fond', v => { m.fond = v; Carte.fond(v); presser($('#fond'), v); });
+  segments('#onglet', changerOnglet);
+  $('#bouton-fond').onclick = () => ouvrirFond($('#choix-fond').hidden);
+  document.addEventListener('click', e => { if (!e.target.closest?.('#fond') && e.target.isConnected) ouvrirFond(false); });
+  $('#fond').onkeydown = e => { if (e.key === 'Escape') { ouvrirFond(false); $('#bouton-fond').focus(); } };
   $('#courbes').onchange = e => options(o => o.courbes = e.target.checked);
   $('#nom').oninput = e => changer(() => m.nom = e.target.value);
   $('#cadre-ici').onclick = () => changer(() => {
@@ -436,8 +481,10 @@ async function demarrer() {
   document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
   addEventListener('keydown', e => {
     if (!e.ctrlKey || document.querySelector('dialog[open]')) return;
-    if (e.key === 'n') { e.preventDefault(); creer(); }
-    if (e.key === 'e') { e.preventDefault(); envoyer(); }
+    const dessin = m.onglet === 'trace', k = e.key.toLowerCase();
+    if (k === 'n' && !dessin) { e.preventDefault(); creer(); }
+    if (k === 'e') { e.preventDefault(); dessin ? envoyerT() : envoyer(); }
+    if (dessin && e.target.tagName !== 'INPUT' && (k === 'z' || k === 'y')) { e.preventDefault(); k === 'y' || e.shiftKey ? retablirT() : annulerT(); }
   });
   listen('fermeture', async () => {
     const appareil = m.phase.n !== 'creation';
@@ -445,7 +492,8 @@ async function demarrer() {
     if (r === 1) invoke('quitter');
   });
   Carte.ouvrir(m.zone, z => changer(() => m.zone = z));
-  Carte.fond('plan');
+  changerFond('osm');
+  demarrerTrace(infos.trace);
   toutAfficher();
   actualiserMontre();
 }

@@ -20,7 +20,11 @@ Le contenu de la carte se choisit case par case : 36 éléments (sentiers, rando
 
 ## Tracés
 
-La version Mac crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied ou à vélo. Elle affiche la distance, le dénivelé, une durée estimée et le profil. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
+Mapaqui crée aussi des tracés : on clique sur la carte, et l'application suit les chemins d'OpenStreetMap, à pied, en vélo de route (goudron et pistes cyclables) ou en VTT (pistes et sentiers d'abord). Elle affiche la distance, le dénivelé, une durée estimée et le profil. Elle importe des fichiers GPX et FIT, exporte dans les deux formats, et dépose le parcours FIT sur l'appareil Garmin.
+
+La fenêtre « Gérer » liste aussi les tracés de l'appareil : les ouvrir, en garder une copie, les supprimer ou en ajouter.
+
+Fonds de carte au choix à l'écran : Topo, OSM, Vélo, IGN (France), Satellite et, sur Mac, Plan, avec les itinéraires balisés de randonnée, de vélo ou de VTT par-dessus.
 
 ![Une boucle de 11,6 km avec son profil](notice/images/trace.png)
 
@@ -49,9 +53,9 @@ La suite est expliquée pas à pas dans la [notice](notice/Mapaqui-notice.pdf).
 1. Télécharge le fichier `Mapaqui-0.2.0-Windows-x64-setup.exe` depuis la [version 0.2.0](https://github.com/sebus066/mapaqui/releases/tag/v0.2.0). Il faut Windows 10 ou 11 en 64 bits.
 2. Ouvre-le. L'app n'est pas signée, donc Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis « Exécuter quand même ».
 
-La version Windows en est à la 0.2.0 : elle n'a ni les tracés, ni les points remarquables ajoutés dans la 0.3.0, et propose 26 éléments.
+L'installateur 0.2.0 n'a ni les tracés, ni les points remarquables. Le code de la version Windows les contient maintenant, comme sur Mac, mais cet installateur-là n'est pas encore publié.
 
-La version Windows a été essayée sur des machines Windows de GitHub avec des appareils simulés. Elle n'a encore jamais été essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS. Le détail est dans [windows/README.md](windows/README.md).
+La version 0.2.0 a été essayée sur des machines Windows de GitHub avec des appareils simulés. Elle n'a encore jamais été essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS. Le détail est dans [windows/README.md](windows/README.md).
 
 ## Appareils
 
@@ -59,7 +63,7 @@ Ce tableau décrit la version Mac. Avec la version Windows, aucun vrai appareil 
 
 | Appareil | Ce que fait l'application | Vérification |
 | --- | --- | --- |
-| Garmin Forerunner 965 | Crée, envoie, sauvegarde et supprime des cartes ; envoie des tracés | Lecture vérifiée sur une vraie montre ; envoi des cartes et des tracés, sauvegarde et suppression pas encore |
+| Garmin Forerunner 965 | Crée, envoie, sauvegarde et supprime des cartes ; envoie, liste et supprime des tracés | Sur une vraie montre : lecture, envoi et suppression des tracés vérifiés ; envoi et suppression des cartes pas encore |
 | Autres montres Garmin avec cartes, Edge, GPSMAP, eTrex… reliés en MTP | Pareil | Pas essayé |
 | Edge et GPS Garmin montés comme une clé USB | Pareil | Essayé sur de faux appareils seulement |
 | Garmin sans cartes | Signale que le modèle ne semble pas les afficher | Pas essayé |
@@ -98,4 +102,4 @@ L'application se trouve ensuite dans `app/dist/Mapaqui.app`. Elle est autonome :
 
 Limites : 600 km² par zone libre (API OpenStreetMap), 4 Go par carte, pas de courbes sous le niveau de la mer, macOS 26 ou plus récent sur Mac Apple Silicon, ou Windows 10 ou 11 en 64 bits.
 
-Sources : OpenStreetMap (ODbL), OpenTopoMap (fond des tracés, CC-BY-SA), Geofabrik, Terrain Tiles (altitudes), mkgmap et splitter (GPL), libmtp (LGPL).
+Sources : OpenStreetMap (ODbL), OpenTopoMap (CC-BY-SA), CyclOSM, IGN, Waymarked Trails (CC-BY-SA), Geofabrik, Terrain Tiles (altitudes), mkgmap et splitter (GPL), libmtp (LGPL).

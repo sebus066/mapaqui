@@ -12,7 +12,7 @@ pub fn web() -> &'static ureq::Agent {
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(60))
         .max_idle_connections_per_host(20)
-        .user_agent("Mapaqui/0.2")
+        .user_agent("Mapaqui/0.4")
         .build())
 }
 

@@ -1,16 +1,28 @@
 import MapKit
 import TopoCore
 
-/// Fond OpenTopoMap : sentiers et courbes de niveau, partout dans le monde.
-final class TuilesTopo: MKTileOverlay {
+/// Cartes d'internet libres et sans clé, chargées au fil de ce qui est affiché (jamais à l'avance).
+final class Tuiles: MKTileOverlay {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.httpAdditionalHeaders = ["User-Agent": "Mapaqui/0.3"]
+        c.httpAdditionalHeaders = ["User-Agent": "Mapaqui/0.4"]
         c.urlCache = URLCache(memoryCapacity: 30_000_000, diskCapacity: 200_000_000)
-        c.requestCachePolicy = .returnCacheDataElseLoad
+                c.httpMaximumConnectionsPerHost = 4
         return URLSession(configuration: c)
     }()
-    init() { super.init(urlTemplate: "https://tile.opentopomap.org/{z}/{x}/{y}.png"); canReplaceMapContent = true; maximumZ = 17 }
+    static let fonds: [Modele.Fond: Tuiles] = [
+        .topo: Tuiles("https://tile.opentopomap.org/{z}/{x}/{y}.png", 17),
+        .osm: Tuiles("https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19),
+        .velo: Tuiles("https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", 19),
+        .ign: Tuiles("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}", 18),
+    ]
+    /// Itinéraires balisés, dessinés par-dessus le fond.
+    static let balises: [Modele.Balisage: Tuiles] = [
+        .rando: Tuiles("https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png", 17, fond: false),
+        .velo: Tuiles("https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png", 17, fond: false),
+        .vtt: Tuiles("https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png", 17, fond: false),
+    ]
+    private init(_ u: String, _ z: Int, fond: Bool = true) { super.init(urlTemplate: u); canReplaceMapContent = fond; maximumZ = z }
     override func loadTile(at p: MKTileOverlayPath) async throws -> Data { try await Self.session.data(from: url(forTilePath: p)).0 }
 }
 

@@ -31,8 +31,8 @@ enum FIT {
         var nom = Data()
         for c in t.nom { let o = Data(String(c).utf8); if nom.count + o.count > 47 { break }; nom.append(o) }
         nom.append(Data(count: 48 - nom.count))
-        def(1, 31, [(5, 48, 0x07), (4, 1, 0x00)])
-        d.append(1); d.append(nom); d.append(a.sportFIT)
+        def(1, 31, [(5, 48, 0x07), (4, 1, 0x00), (7, 1, 0x00)])
+        d.append(1); d.append(nom); d.append(a.sportFIT); d.append(a.sousSportFIT)
 
         def(2, 19, [(253, 4, 0x86), (2, 4, 0x86), (3, 4, 0x85), (4, 4, 0x85), (5, 4, 0x85), (6, 4, 0x85), (7, 4, 0x86), (8, 4, 0x86), (9, 4, 0x86), (21, 2, 0x84), (22, 2, 0x84), (254, 2, 0x84), (0, 1, 0x00), (1, 1, 0x00)])
         d.append(2); n(debut + duree); n(debut)
@@ -54,6 +54,24 @@ enum FIT {
         d = Data([14, 0x20]); n(UInt16(2132)); n(UInt32(corps.count)); d.append(Data(".FIT".utf8)); n(crc(d))
         d.append(corps); n(crc(d))
         return d
+    }
+
+    /// Type du fichier (4 : activité, 6 : parcours…), lu dans le premier message. `nil` si ce n'est pas un FIT lisible.
+    static func type(_ fichier: Data) -> Int? {
+        let b = [UInt8](fichier.prefix(1024))
+        guard b.count > 14, b[8..<12].elementsEqual(".FIT".utf8), b[0] >= 12 else { return nil }
+        let i = Int(b[0])
+        guard i + 6 <= b.count, b[i] & 0xC0 == 0x40, b[i + 3] == 0, b[i + 4] == 0 else { return nil }
+        let n = Int(b[i + 5]), dev = b[i] & 0x20 != 0
+        var o = i + 6 + 3 * n
+        if dev { guard o < b.count else { return nil }; o += 1 + 3 * Int(b[o]) }
+        o += 1 // en-tête du message de données
+        for k in 0..<n {
+            guard i + 6 + 3 * k + 1 < b.count else { return nil }
+            if b[i + 6 + 3 * k] == 0 { return o < b.count ? Int(b[o]) : nil }
+            o += Int(b[i + 6 + 3 * k + 1])
+        }
+        return nil
     }
 
     static func lire(_ fichier: Data, nom defaut: String) throws -> Trace {

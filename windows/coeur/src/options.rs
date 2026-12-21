@@ -27,11 +27,21 @@ elements! {
     Sommets "sommets" Reperes "Sommets et cols";
     Eau "eau" Reperes "Eau potable et sources";
     Abris "abris" Reperes "Refuges et abris";
-    Vues "vues" Reperes "Points de vue";
-    Patrimoine "patrimoine" Reperes "Châteaux et ruines";
     Aires "aires" Reperes "Campings et pique-nique";
     Parkings "parkings" Reperes "Parkings";
     Toilettes "toilettes" Reperes "Toilettes";
+    Vues "vues" Remarquables "Points de vue";
+    Patrimoine "patrimoine" Remarquables "Châteaux, forts et ruines";
+    Grottes "grottes" Remarquables "Grottes et gouffres";
+    Cascades "cascades" Remarquables "Cascades et sources chaudes";
+    Rochers "rochers" Remarquables "Rochers et arches";
+    Arbres "arbres" Remarquables "Arbres remarquables";
+    Megalithes "megalithes" Remarquables "Mégalithes et sites anciens";
+    Chapelles "chapelles" Remarquables "Chapelles et églises";
+    Croix "croix" Remarquables "Croix et calvaires";
+    Monuments "monuments" Remarquables "Monuments et mémoriaux";
+    Moulins "moulins" Remarquables "Moulins, phares, tours et mines";
+    Curiosites "curiosites" Remarquables "Musées et curiosités";
     Trains "trains" Infra "Voies ferrées, gares, arrêts de bus";
     Electricite "electricite" Infra "Lignes électriques";
     Clotures "clotures" Infra "Murs, haies et clôtures";
@@ -45,12 +55,12 @@ elements! {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Groupe { Chemins, Paysage, Reperes, Infra, Services }
+pub enum Groupe { Chemins, Paysage, Reperes, Remarquables, Infra, Services }
 impl Groupe {
-    pub const TOUS: [Groupe; 5] = [Groupe::Chemins, Groupe::Paysage, Groupe::Reperes, Groupe::Infra, Groupe::Services];
+    pub const TOUS: [Groupe; 6] = [Groupe::Chemins, Groupe::Paysage, Groupe::Reperes, Groupe::Remarquables, Groupe::Infra, Groupe::Services];
     pub fn titre(self) -> &'static str {
         match self {
-            Groupe::Chemins => "Chemins et itinéraires", Groupe::Paysage => "Paysage", Groupe::Reperes => "Repères utiles",
+            Groupe::Chemins => "Chemins et itinéraires", Groupe::Paysage => "Paysage", Groupe::Reperes => "Repères utiles", Groupe::Remarquables => "Points remarquables",
             Groupe::Infra => "Lignes et limites", Groupe::Services => "Commerces et services",
         }
     }
@@ -73,8 +83,12 @@ impl Options {
         use Element::*;
         [Sentiers, Cyclables, Veloroutes, NomsRues, Nature, Batiments, Sommets, Eau, Aires, Toilettes, Trains, Alimentation, Restaurants, Velo].into()
     }
+    /// Des choix enregistrés avant l'arrivée des points remarquables : on les coche si les châteaux l'étaient déjà.
+    pub fn completer(&mut self) {
+        if self.a(Element::Patrimoine) { self.affiches.extend(Element::TOUS.iter().filter(|e| e.groupe() == Groupe::Remarquables && **e != Element::Vues)) }
+    }
     pub fn tout() -> BTreeSet<Element> { Element::TOUS.iter().copied().collect() }
 }
 #[cfg(test)]
 #[test]
-fn vingt_six() { assert_eq!(Element::TOUS.len(), 26); assert_eq!(Options::randonnee().len(), 18); }
+fn trente_six() { assert_eq!(Element::TOUS.len(), 36); assert_eq!(Options::randonnee().len(), 28); }

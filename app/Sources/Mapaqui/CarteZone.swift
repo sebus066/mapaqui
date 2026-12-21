@@ -57,7 +57,12 @@ struct CarteZone: NSViewRepresentable {
             v.preferredConfiguration = modele.fond == .satellite
                 ? MKHybridMapConfiguration(elevationStyle: .flat)
                 : MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
-            if modele.fond == .topo { v.insertOverlay(k.topo, at: 0, level: .aboveLabels) } else { v.removeOverlay(k.topo) }
+        }
+        if k.tuiles?.0 != modele.fond || k.tuiles?.1 != modele.balisage {
+            k.tuiles = (modele.fond, modele.balisage)
+            v.removeOverlays(v.overlays.filter { $0 is Tuiles })
+            // Le fond dessous, puis les itinéraires balisés, puis le tracé.
+            for t in [modele.balisage.flatMap { Tuiles.balises[$0] }, Tuiles.fonds[modele.fond]].compactMap({ $0 }) { v.insertOverlay(t, at: 0, level: .aboveLabels) }
         }
         let trace = modele.onglet == .trace
         k.cadre?.isHidden = trace
@@ -85,7 +90,6 @@ struct CarteZone: NSViewRepresentable {
     final class Coordinateur: NSObject, MKMapViewDelegate, NSGestureRecognizerDelegate {
         weak var calque: CalqueTrace?
         var clic: ((PointTrace) -> Void)?
-        let topo = TuilesTopo()
         private var points: [PointTrace] = [], ligne: MKPolyline?
 
         func montrer(_ p: [PointTrace]) {
@@ -112,6 +116,7 @@ struct CarteZone: NSViewRepresentable {
         weak var cadre: Cadre?
         weak var carte: MKMapView?
         var fond: Modele.Fond?
+        var tuiles: (Modele.Fond, Modele.Balisage?)?
         var region: Region?
         var cadree = false
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { cadre?.needsDisplay = true; calque?.needsDisplay = true }

@@ -131,7 +131,7 @@ private struct BlocMontre: View {
             }
             Spacer(minLength: 0)
             if m.etatMontre != nil {
-                Button("Gérer") { m.gestion = true }.controlSize(.small).help("Voir, sauvegarder et supprimer les cartes \(m.appareil.de)")
+                Button("Gérer") { m.gestion = true }.controlSize(.small).help("Voir, sauvegarder et supprimer les cartes et les tracés \(m.appareil.de)")
             }
         }
         .accessibilityElement(children: .contain)

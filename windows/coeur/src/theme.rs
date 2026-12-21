@@ -91,6 +91,36 @@ fn changer(f: &Path, g: impl FnOnce(&mut String) -> Res<()>) -> Res<()> {
     Ok(std::fs::write(f, t)?)
 }
 
+/// Élément, condition, nom par défaut, type Garmin, niveau de zoom.
+const REMARQUABLES: [(Element, &str, &str, u32, u32); 11] = [
+    (Element::Grottes, "natural=cave_entrance | (natural=sinkhole & name=*)", "Grotte", 0x660c, 22),
+    (Element::Cascades, "waterway=waterfall | natural=waterfall", "Cascade", 0x6508, 22),
+    (Element::Cascades, "natural=hot_spring | natural=geyser", "Source chaude", 0x6509, 23),
+    (Element::Rochers, "natural=arch | ((natural=rock | natural=stone) & name=*)", "Arche", 0x6614, 23),
+    (Element::Arbres, "natural=tree & (name=* | denotation=natural_monument | denotation=landmark)", "Arbre remarquable", 0x6618, 23),
+    (Element::Megalithes, "historic=archaeological_site | historic=megalith | historic=stone | historic=rock_art | historic=tomb", "Site ancien", 0x640a, 23),
+    (Element::Chapelles, "amenity=place_of_worship | amenity=monastery | building=chapel | building=church | historic=church | historic=chapel | historic=monastery", "Lieu de culte", 0x6404, 23),
+    (Element::Croix, "historic=wayside_cross | historic=wayside_shrine | man_made=cross", "Croix", 0x6406, 24),
+    (Element::Monuments, "historic=monument | (historic=memorial & memorial!=plaque & memorial!=stolperstein)", "Monument", 0x6402, 24),
+    (Element::Moulins, "man_made=lighthouse | man_made=windmill | man_made=watermill | historic=tower | (man_made=tower & (tower:type=observation | tower:type=watchtower | tower:type=defensive))", "Tour ou moulin", 0x6411, 23),
+    (Element::Moulins, "historic=mine | historic=mine_shaft | historic=mine_adit | man_made=mineshaft | man_made=adit", "Mine", 0x640c, 23),
+];
+/// Dessins des points remarquables : type, « ! », « # », image.
+const DESSINS: [(u32, &str, &str, &[&str]); 12] = [
+    (0x660c, "#8A5A2B", "#000000", &["   .......   ", "  ..!!!!!..  ", " ..!!!!!!!.. ", "..!!!!!!!!!..", ".!!!!###!!!!.", ".!!!#####!!!.", ".!!#######!!.", ".!!#######!!.", ".!!#######!!.", ".!!#######!!.", "............."]),
+    (0x6508, "#1583E0", "#7CC4F5", &[".............", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", "...!!.!!.!!..", "  .!!.!!.!!. ", "  .!!.!!.!!. ", "  .!!.!!.!!. ", " ..!!.!!.!!. ", "..#########..", ".###########.", "..#########..", " ........... "]),
+    (0x6509, "#D3421F", "#1583E0", &["  ... ...... ", " ..!...!..!. ", " .!...!..!.. ", " ..!...!..!. ", " .!...!..!.. ", ".............", ".###########.", ".###########.", "..#########..", " ........... "]),
+    (0x6614, "#8E8578", "#5E564B", &["     ....    ", "    ..!!..   ", "   ..!!!!.   ", "   .!!!!!..  ", "  ..!!!!!!.  ", " ..!!!!!!#.. ", "..!!!!!!###..", ".!!!!!!!####.", ".!!!!!!#####.", "............."]),
+    (0x6618, "#2E8B3D", "#7A4A1E", &["    .....    ", "  ...!!!...  ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!!!!!!!. ", " .!!!!!!!!!. ", " ..!!!!!!!.. ", "  ...###...  ", "   ..###..   ", "   .#####.   ", "   .......   "]),
+    (0x640a, "#7B6A9A", "#7B6A9A", &[".............", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", ".!!!!!!!!!!!.", "...!!...!!...", "  .!!. .!!.  ", "  .!!. .!!.  ", " ..!!. .!!.. ", " .!!!. .!!!. ", " ..... ..... "]),
+    (0x6404, "#6B3FA0", "#FFFFFF", &["     ...     ", "    ..!..    ", "    .!!!.    ", "    ..!..    ", "   ..!!!..   ", "  ..!!!!!..  ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!!#!!!!. ", " .!!!###!!!. ", " .!!!###!!!. ", " ........... "]),
+    (0x6406, "#6B3FA0", "#6B3FA0", &["   .....   ", "   .!!!.   ", "....!!!....", ".!!!!!!!!!.", ".!!!!!!!!!.", "....!!!....", "   .!!!.   ", "   .!!!.   ", "   .!!!.   ", "   .!!!.   ", "   .....   "]),
+    (0x6402, "#A0522D", "#A0522D", &["     ...     ", "    ..!..    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "    .!!!.    ", "   ..!!!..   ", " ...!!!!!... ", " .!!!!!!!!!. ", " ........... "]),
+    (0x6411, "#A0522D", "#FFFFFF", &[" ........... ", " .!!.!!!.!!. ", " .!!!!!!!!!. ", " ..!!!!!!!.. ", "  ..!!!!!..  ", "   .!!#!!.   ", "   .!!#!!.   ", "   .!!!!!.   ", "  ..!!!!!..  ", "  .!!!!!!!.  ", "  .........  "]),
+    (0x640c, "#5E564B", "#8A5A2B", &["  .........  ", " ..!!!!!!!.. ", "..!!..#..!!..", ".!!...#...!!.", ".... .#. ....", "     .#.     ", "     .#.     ", "     .#.     ", "     .#.     ", "     ...     "]),
+    (0x6405, "#E08A00", "#E08A00", &["     ...     ", "     .!.     ", "    ..!..    ", ".....!!!.....", ".!!!!!!!!!!!.", "..!!!!!!!!!..", " ..!!!!!!!.. ", " ..!!!!!!!.. ", " .!!!!!!!!!. ", " .!!!...!!!. ", " .!... ...!. ", " ...     ... "]),
+];
+
 fn points(o: &Options) -> String {
     use Element::*;
     let mut t = "\
@@ -110,7 +140,7 @@ tourism=wilderness_hut | amenity=shelter [0x2b06 resolution 23 default_name 'Abr
         (Vues, "tourism=viewpoint [0x2c04 resolution 23 default_name 'Point de vue']"),
         (Aires, "tourism=camp_site [0x2b03 resolution 23]
 tourism=picnic_site [0x4a00 resolution 24 default_name 'Pique-nique']"),
-        (Patrimoine, "historic=castle | historic=ruins [0x2c02 resolution 23]"),
+        (Patrimoine, "historic=castle | historic=ruins | historic=fort | historic=city_gate | historic=manor [0x2c02 resolution 23 default_name 'Ruines']"),
         (Toilettes, "amenity=toilets [0x2f0c resolution 24 default_name 'Toilettes']"),
         (Parkings, "amenity=parking & access!=private & access!=no [0x2f0b resolution 24 default_name 'Parking']"),
         (Trains, "railway=station | railway=halt [0x2f08 resolution 22]
@@ -122,7 +152,14 @@ highway=bus_stop [0x2f17 resolution 24]"),
         (Carburant, "amenity=fuel [0x2f01 resolution 24]"),
         (Velo, "shop=bicycle [0x2f13 resolution 24]"),
     ];
+    for (e, si, nom, ty, niveau) in REMARQUABLES { if o.a(e) { let _ = writeln!(t, "{si} [0x{ty:02x} resolution {niveau} default_name '{nom}']"); } }
     for (e, r) in regles { if o.a(e) { t += r; t.push('\n') } }
+    if o.a(Curiosites) {
+        // Une grotte à visiter est aussi une « attraction » : décochée, elle ne doit pas revenir par là.
+        for (e, si, ..) in REMARQUABLES { if !o.a(e) { let _ = writeln!(t, "{si} {{delete tourism}}"); } }
+        if !o.a(Patrimoine) { t += "historic=castle | historic=ruins | historic=fort | historic=city_gate | historic=manor {delete tourism}\n" }
+        t += "tourism=museum | (tourism=attraction & name=*) [0x6405 resolution 24 default_name 'Musée']\n";
+    }
     t + "<finalize>\nname=* {name '${name}'}\n"
 }
 
@@ -218,5 +255,6 @@ fn typ(t: &Theme, famille: u32) -> String {
     for x in [0x2c04, 0x2b03, 0x4a00, 0x2c02, 0x2f0c, 0x2e02, 0x2e05, 0x2a00, 0x2b01, 0x2f01, 0x2f13, 0x2f08, 0x2f17] {
         y.icone(x, &rond, &[('!', t.repere), ('#', "#FFFFFF")], petit);
     }
+    for (x, a, b, d) in DESSINS { y.icone(x, d, &[('!', a), ('#', b), ('.', if t.sombre { "#F2F2F2" } else { "#FFFFFF" })], petit) }
     y.s
 }

@@ -30,6 +30,7 @@ def ajouter(parent, nom, contenu):
     n = max(objets) + 1; objets[n] = [parent, nom, contenu]; return n
 for f in ('gmapbmap.img', 'D1234567A.img', 'MapEssai.img'): ajouter(1, f, bytes(3000))
 ajouter(1, 'GarminDevice.xml', b'<Device/>')
+ajouter(ajouter(1, 'Courses', None), 'illisible.fit', bytes(40)); ajouter(1, 'NewFiles', None)
 def libre(): return CAPACITE - sum(len(o[2]) for o in objets.values() if o[2] is not None)
 
 OPS = [0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1006, 0x1007, 0x1008, 0x1009, 0x100B, 0x100C, 0x100D, 0x1014, 0x1015, 0x101B, 0x9801, 0x9802, 0x9803]

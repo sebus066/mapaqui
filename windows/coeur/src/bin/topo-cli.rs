@@ -5,12 +5,14 @@
 //!   topo-cli appareil [dossier des volumes]       lit l'appareil branché, sans rien modifier
 //!   topo-cli volume <dossier des volumes> <carte> essai complet sur un FAUX appareil
 //!   topo-cli wpd <carte>                          pareil en MTP ; refusé sans l'option de compilation « essai-wpd »
+//!   topo-cli lire <gpx ou fit>…                   ouvre des tracés
+//!   topo-cli trace <pied|route|vtt> <sortie sans extension> <lat,lon> <lat,lon>…   tracé sur les chemins
 //! TOPO_ELEMENTS=sentiers,eau : éléments affichés ; « -eau » : tout sauf l'eau.
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
-use topo_coeur::{appareil::*, fabrique, grande::*, options::*, theme, zone::Zone, CarteFaite, Etape, Suivi};
+use topo_coeur::{appareil::*, chemins, fit, trace::*, fabrique, grande::*, options::*, theme, zone::Zone, CarteFaite, Etape, Suivi};
 
 fn elements(o: &mut Options, v: &str) {
     o.affiches = if v == "tout" { Options::tout() } else if let Some(x) = v.strip_prefix('-') {
@@ -68,6 +70,27 @@ fn executer(a: &[&str]) -> topo_coeur::Res<()> {
         ["appareil", v @ ..] => println!("{:#?}", Appareils::new(v.first().map(PathBuf::from), mtp_du_systeme()).etat()?),
         ["volume", v, carte] => essai(&Appareils::new(Some(PathBuf::from(v)), Box::new(|| Ok(None))), Path::new(carte), &Path::new(v).with_extension("copies"))?,
         ["wpd", carte] if cfg!(feature = "essai-wpd") => essai(&Appareils::new(Some(PathBuf::from("Z:\\rien")), mtp_du_systeme()), Path::new(carte), &std::env::temp_dir().join("topo-copies"))?,
+        ["lire", l @ ..] => for f in l {
+            match Trace::lire(Path::new(f)) {
+                Ok((t, n)) => println!("{f} «{}» {} points {} m {:?} autres : {n}", t.nom, t.points.len(), t.distance() as i64, t.points[0]),
+                Err(e) => println!("{f} refusé : {e}"),
+            }
+        },
+        ["trace", act, sortie, etapes @ ..] => {
+            let act = match *act { "route" => Activite::Route, "vtt" => Activite::Vtt, _ => Activite::Pied };
+            let e: Vec<Point> = etapes.iter().map(|x| { let (a, o) = x.split_once(',').expect("lat,lon"); Point::new(a.parse().unwrap(), o.parse().unwrap()) }).collect();
+            let (c, mut p) = (chemins::Chemins::default(), Vec::new());
+            for w in e.windows(2) {
+                let r = c.relier(w[0], w[1], act, &[], &annule)?.ok_or_else(|| topo_coeur::Souci::new("aucun chemin"))?;
+                println!("{:.1} s  {} points", t0.elapsed().as_secs_f64(), r.len());
+                p.extend(r);
+            }
+            let t = Trace { nom: "Tour d'essai é&<".into(), points: chemins::altitudes(&chemins::affiner(&p), None, &annule)? };
+            std::fs::write(format!("{sortie}.gpx"), t.gpx())?;
+            std::fs::write(format!("{sortie}.fit"), fit::ecrire(&t, act))?;
+            println!("OK {} m {:?} {} s", t.distance() as i64, t.denivele(), t.temps(act).last().unwrap_or(&0.0));
+            for x in ["gpx", "fit"] { let l = Trace::lire(Path::new(&format!("{sortie}.{x}")))?.0; println!("{x} {} {} {} {:?}", l.nom, l.points.len(), l.distance() as i64, l.denivele()) }
+        }
         _ => { println!("Voir l'en-tête de topo-cli.rs"); std::process::exit(2) }
     }
     Ok(())
@@ -109,6 +132,21 @@ fn essai(m: &Appareils, carte: &Path, copies: &Path) -> topo_coeur::Res<()> {
     }
     m.supprimer(&t)?;
     println!("supprimée ; 2e fois : {}", m.supprimer(&t).expect_err("déjà supprimée"));
+    // Parcours
+    let f = |nom: &str| fit::ecrire(&Trace { nom: nom.into(), points: (0..3000).map(|i| Point { lat: 42.8 + i as f64 * 1e-4, lon: 2.5, ele: Some(300.0) }).collect() }, Activite::Pied);
+    let avant = m.traces(&rien)?;
+    println!("parcours : {:?}", avant.iter().map(|t| (t.id(), t.nom().to_string())).collect::<Vec<_>>());
+    m.envoyer_trace(&f("Crête d'été"), "Crete_essai.fit", &non, &rien)?;
+    println!("2e envoi du parcours refusé : {}", m.envoyer_trace(&f("autre"), "crete_ESSAI.fit", &non, &rien).expect_err("DANGER : remplacé"));
+    let l = m.traces(&rien)?;
+    let t = l.iter().find(|t| t.fichier == "Crete_essai.fit").expect("parcours absent de la liste");
+    assert_eq!((t.nom(), t.dossier, t.contenu.as_ref()), ("Crête d'été", "NewFiles", Some(&f("Crête d'été"))));
+    let mut faux = t.clone();
+    if let Some(c) = &mut faux.contenu { c[100] ^= 1 }
+    println!("contenu différent : {}", m.supprimer_trace(&faux).expect_err("DANGER"));
+    m.supprimer_trace(t)?;
+    println!("parcours supprimé ; 2e fois : {}", m.supprimer_trace(t).expect_err("déjà supprimé"));
+    assert_eq!(m.traces(&rien)?, avant);
     // Arrêt en cours d'envoi : rien ne doit rester.
     let stop = AtomicBool::new(false);
     let gros = copies.join("gros.img"); // plusieurs blocs, pour s'arrêter vraiment au milieu

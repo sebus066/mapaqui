@@ -215,6 +215,31 @@ pub fn courbes_par_blocs(zone: &Zone, contours: &[Vec<[f64; 2]>], pas: i64, tole
     Ok(sortie)
 }
 
+/// Altitude du terrain en quelques points (longitude, latitude), sans charger toute la zone.
+pub fn altitudes(p: &[(f64, f64)], cache: Option<&Path>, annule: &AtomicBool) -> Res<Vec<Option<f64>>> {
+    if let Some(c) = cache { std::fs::create_dir_all(c)? }
+    // Quatre pixels autour de chaque point : ils peuvent tomber sur des tuiles différentes.
+    let coins: Vec<_> = p.iter().map(|q| {
+        let (x, y) = pixel(q.0, q.1);
+        let (x, y) = (x - 0.5, y - 0.5);
+        let (fx, fy) = (x - x.floor(), y - y.floor());
+        [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)].map(|(i, j, w)| (x.floor() as i64 + i, y.floor() as i64 + j, w))
+    }).collect();
+    let voulues: Vec<_> = coins.iter().flatten().map(|c| (c.0 >> 8, c.1 >> 8)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let tuiles = Mutex::new(FxHashMap::default());
+    en_parallele(&voulues, 10, |&(x, y)| {
+        let d = if (0..1 << Z).contains(&y) { tuile(x & ((1 << Z) - 1), y, Z, cache, annule)? } else { Vec::new() };
+        tuiles.lock().unwrap().insert((x, y), d);
+        Ok(())
+    })?;
+    let tuiles = tuiles.into_inner().unwrap();
+    Ok(coins.iter().map(|c| c.iter().try_fold(0.0, |e, &(x, y, w)| {
+        let k = (((y & 255) * 256 + (x & 255)) * 3) as usize;
+        let d = tuiles[&(x >> 8, y >> 8)].get(k..k + 3)?;
+        Some(e + w * (d[0] as f64 * 256.0 + d[1] as f64 + d[2] as f64 / 256.0 - 32768.0))
+    })).collect())
+}
+
 /// Traite une liste avec `n` fils au plus ; s'arrête à la première erreur.
 pub(crate) fn en_parallele<T: Sync>(liste: &[T], n: usize, f: impl Fn(&T) -> Res<()> + Sync) -> Res<()> {
     let suivant = AtomicUsize::new(0);
@@ -253,7 +278,7 @@ fn tuile(x: i64, y: i64, z: u32, cache: Option<&Path>, annule: &AtomicBool) -> R
 }
 
 /// Le fichier n'apparaît que complet, même si deux fils l'écrivent en même temps.
-pub(crate) fn ecrire_entier(f: &Path, d: &[u8]) {
+pub fn ecrire_entier(f: &Path, d: &[u8]) {
     static N: AtomicU64 = AtomicU64::new(0);
     let t = f.with_extension(format!("tmp{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     if std::fs::write(&t, d).and_then(|_| std::fs::rename(&t, f)).is_err() { let _ = std::fs::remove_file(&t); }

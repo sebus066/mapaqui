@@ -28,7 +28,7 @@ small { font-size: 12px; color: var(--second); }
 .lien { color: var(--accent); } .lien:hover { text-decoration: underline; }
 
 #panneau { width: 356px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--trait); }
-#reglages { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 22px; scrollbar-width: thin; }
+#reglages, #tracage { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 22px; scrollbar-width: thin; }
 #panneau footer { border-top: 1px solid var(--trait); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
 #panneau.occupe #reglages { opacity: .5; pointer-events: none; }
 
@@ -124,3 +124,24 @@ dialog::backdrop { background: #0000004d; }
 .vide { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: 8px; padding: 40px; color: var(--second); } .vide .i { width: 44px; height: 44px; stroke-width: 1.3; } .vide b { color: var(--texte); font-size: 17px; font-weight: 600; }
 
 #question { width: 420px; padding: 22px; } #question h3 { margin: 0 0 8px; font-size: 17px; font-weight: 600; } #question p { white-space: pre-line; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; user-select: text; } #question .boutons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+#onglet { margin: 14px 18px 0; }
+#tracage .segments { margin-bottom: 8px; }
+#aide-trace { min-height: 38px; margin: 10px 0; display: flex; gap: 9px; align-items: center; } #aide-trace span:nth-child(2) { flex: 1; }
+.rond { width: 15px; height: 15px; flex: none; border-radius: 50%; border: 2px solid var(--survol); border-top-color: var(--accent); animation: tourne .8s linear infinite; }
+@keyframes tourne { to { transform: rotate(1turn); } }
+#remarque { display: flex; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+.trois { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .trois .bouton { padding: 5px 4px; } .deux .i { width: 14px; }
+#chiffres { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 8px; margin-bottom: 10px; } #chiffres b { display: block; font-weight: 600; } #chiffres small { font-size: 11px; white-space: nowrap; }
+#profil svg { width: 100%; display: block; } #profil text { font-size: 10.5px; fill: var(--second); font-variant-numeric: tabular-nums; }
+#profil .grille { stroke: var(--trait); } #profil .aire { fill: var(--accent-doux); } #profil .trait { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; } #profil .regle { stroke: var(--second); } #profil .point { fill: var(--accent); stroke: var(--fond); stroke-width: 2; }
+.dessin { cursor: crosshair !important; } .etape { border-radius: 50%; background: #fff; border: 2.5px solid #c4007a; box-shadow: 0 0 2px #0006; } .etape.depart { background: #1f9d49; border-color: #fff; } .etape.arrivee { background: #d92d20; border-color: #fff; }
+.etape::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.menu { position: fixed; z-index: 10; margin: 0; padding: 4px; min-width: 170px; background: var(--fond); border: 1px solid var(--trait); border-radius: 8px; box-shadow: 0 8px 26px #00000059; }
+.menu button { display: block; width: 100%; text-align: left; padding: 6px 12px; border-radius: 5px; white-space: nowrap; } .menu button:hover, .menu button:focus { background: var(--accent-doux); outline: none; }
+#fond { position: relative; } #bouton-fond { height: 35px; padding: 0 12px; display: flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; border-radius: 8px; } #bouton-fond:hover { background: var(--plein); }
+#choix-fond { position: absolute; right: 0; top: 41px; width: 290px; padding: 6px; background: var(--fond); border: 1px solid var(--trait); border-radius: 10px; box-shadow: 0 8px 26px #00000059; }
+#choix-fond h4 { margin: 8px 8px 4px; font-size: 13px; color: var(--second); font-weight: 600; } #choix-fond button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px; } #choix-fond button:hover { background: var(--doux); } #choix-fond .i { width: 16px; color: var(--accent); } #choix-fond [aria-checked=false] .i { visibility: hidden; }
+#onglet-gestion { width: 240px; margin: 16px auto 0; } #gestion .corps:has(> .vide) { display: flex; }
+.fiche .bouton.mini { width: auto; height: auto; display: inline-flex; color: var(--texte); }
+@media (prefers-reduced-motion: reduce) { .rond { animation-duration: 3s; } }

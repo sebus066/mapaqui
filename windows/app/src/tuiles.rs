@@ -7,14 +7,18 @@ use tauri::http::Response;
 
 type Tache = Box<dyn FnOnce() + Send>;
 
-/// `/plan/z/x/y` : OpenStreetMap ; `/satellite/z/x/y` : Sentinel-2 sans nuages (EOX).
+/// `/osm/z/x/y`, et ainsi de suite : cartes libres et sans clé, chargées au fil de ce qui est affiché.
 fn adresse(chemin: &str) -> Option<(String, String)> {
     let p: Vec<&str> = chemin.trim_matches('/').split('/').collect();
     let [fond, z, x, y] = p[..] else { return None };
     let (z, x, y): (u32, u32, u32) = (z.parse().ok()?, x.parse().ok()?, y.parse().ok()?);
     if z > 19 || x >> z != 0 || y >> z != 0 { return None }
     let u = match fond {
-        "plan" => format!("https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
+        "osm" => format!("https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
+        "topo" => format!("https://tile.opentopomap.org/{z}/{x}/{y}.png"),
+        "velo" => format!("https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png"),
+        "ign" => format!("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}"),
+        "hiking" | "cycling" | "mtb" => format!("https://tile.waymarkedtrails.org/{fond}/{z}/{x}/{y}.png"),
         "satellite" => format!("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg"),
         _ => return None,
     };

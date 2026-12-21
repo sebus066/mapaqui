@@ -1,7 +1,9 @@
 //! Moteur de Mapaqui pour Windows : téléchargement, relief, style, fabrication, dialogue avec l'appareil.
 //! Même déroulement et mêmes réglages que `app/Sources/TopoCore` (version Mac).
 pub mod appareil;
+pub mod chemins;
 pub mod fabrique;
+pub mod fit;
 pub mod grande;
 pub mod options;
 pub mod osm;
@@ -9,6 +11,7 @@ pub mod outils;
 pub mod pbf;
 pub mod relief;
 pub mod theme;
+pub mod trace;
 #[cfg(windows)]
 pub mod wpd;
 pub mod zone;

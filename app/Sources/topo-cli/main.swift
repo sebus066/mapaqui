@@ -27,6 +27,23 @@ if a.count == 5, a[1] == "volume" { // topo-cli volume <outil> <dossier des volu
     print(try await m.etat()!.cartes.map(\.fichier)); for x in try await m.etat()!.cartes where x.modifiable { try await m.supprimer(x) }; print(try await m.etat()!.cartes.map(\.fichier))
     exit(0)
 }
+if a.count == 5, a[1] == "traces" { // topo-cli traces <outil> <dossier des volumes> <cache> : liste, puis supprime le premier parcours (faux appareil)
+    let m = Montre(outil: URL(fileURLWithPath: a[2]), volumes: URL(fileURLWithPath: a[3])), c = URL(fileURLWithPath: a[4])
+    func voir(_ l: [TraceMontre]) { for t in l { print(" ", t.id, "«\(t.nom)»", t.distance.map { Int($0) } as Any, t.supprimable ? "" : "sans copie") } }
+    do {
+        let l = try await m.traces(cache: c); voir(l)
+        if let t = l.first(where: \.supprimable) {
+            let garde = try Data(contentsOf: t.copie!)
+            try Data(garde.reversed()).write(to: t.copie!)
+            do { try await m.supprimerTrace(t); print("DANGER") } catch { print("contenu différent :", error.localizedDescription) }
+            try garde.write(to: t.copie!)
+            try await m.supprimerTrace(t); print("supprimé :", t.id)
+            do { try await m.supprimerTrace(t); print("DANGER") } catch { print("2e fois :", error.localizedDescription) }
+        }
+        voir(try await m.traces(cache: c))
+    } catch { print("ERREUR", error.localizedDescription) }
+    exit(0)
+}
 if a.count >= 3, a[1] == "lire" { // topo-cli lire <gpx ou fit>…
     for f in a[2...] {
         do { let (t, n) = try Trace.lire(URL(fileURLWithPath: f)); print(f.split(separator: "/").last!, "«\(t.nom)»", t.points.count, "points", Int(t.distance), "m", t.points[0], "autres :", n) }
@@ -34,9 +51,9 @@ if a.count >= 3, a[1] == "lire" { // topo-cli lire <gpx ou fit>…
     }
     exit(0)
 }
-if a.count >= 6, a[1] == "trace" { // topo-cli trace <pied|velo> <sortie sans extension> <lat,lon> <lat,lon>… : tracé sur les chemins
+if a.count >= 6, a[1] == "trace" { // topo-cli trace <pied|route|vtt> <sortie sans extension> <lat,lon> <lat,lon>… : tracé sur les chemins
     do {
-        let act = a[2] == "velo" ? Activite.velo : .pied, c = Chemins(), t0 = Date()
+        let act = a[2] == "route" ? Activite.route : a[2] == "vtt" ? .vtt : .pied, c = Chemins(), t0 = Date()
         let e = a[4...].map { $0.split(separator: ",").map { Double($0)! } }.map { PointTrace(lat: $0[0], lon: $0[1]) }
         var p: [PointTrace] = []
         for (u, v) in zip(e, e.dropFirst()) {

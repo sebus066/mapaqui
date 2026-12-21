@@ -14,9 +14,12 @@ public struct PointTrace: Equatable, Codable, Sendable {
 }
 
 public enum Activite: String, CaseIterable, Codable, Sendable, Identifiable {
-    case pied = "À pied", velo = "À vélo"
+    case pied = "À pied", route = "Vélo de route", vtt = "VTT"
     public var id: String { rawValue }
     var sportFIT: UInt8 { self == .pied ? 17 : 2 } // randonnée, cyclisme
+    var sousSportFIT: UInt8 { switch self { case .pied: 0; case .route: 7; case .vtt: 8 } }
+    /// Vitesse sur le plat (km/h) et montée (m/h), pour la durée estimée.
+    var allure: (plat: Double, montee: Double) { switch self { case .pied: (4.5, 500); case .route: (22, 800); case .vtt: (13, 550) } }
 }
 
 public struct Trace: Equatable, Sendable {
@@ -40,9 +43,9 @@ public struct Trace: Equatable, Sendable {
         return (haut, bas)
     }
 
-    /// Secondes depuis le départ, pour chaque point. À pied : 4,5 km/h et 1 h pour 500 m de montée ; à vélo : 18 km/h et 700 m.
+    /// Secondes depuis le départ, pour chaque point. Le temps de montée s'ajoute à celui du plat.
     public func temps(_ a: Activite) -> [Double] {
-        let v = a == .pied ? 4.5 / 3.6 : 18 / 3.6, vm = (a == .pied ? 500.0 : 700.0) / 3600
+        let v = a.allure.plat / 3.6, vm = a.allure.montee / 3600
         var t = 0.0
         return points.indices.map { i in
             if i > 0 { t += points[i - 1].distance(points[i]) / v + max(0, (points[i].ele ?? 0) - (points[i - 1].ele ?? points[i].ele ?? 0)) / vm }
@@ -63,6 +66,14 @@ public struct Trace: Equatable, Sendable {
         let nom = u.deletingPathExtension().lastPathComponent
         if d.count > 12, d[8..<12] == Data(".FIT".utf8) { return (try FIT.lire(d, nom: nom), 0) }
         return try LecteurGPX.lire(d, nom: nom)
+    }
+
+    /// Fichier FIT à envoyer. Un parcours FIT part tel quel, avec ses éventuelles indications de virage.
+    public static func pourAppareil(_ u: URL, _ a: Activite) async throws -> (nom: String, fit: Data) {
+        var t = try lire(u).trace
+        if let d = try? Data(contentsOf: u), FIT.type(d) == 6 { return (t.nom, d) }
+        if t.points[0].ele == nil, let p = try? await Chemins.altitudes(t.points) { t.points = p }
+        return (t.nom, t.fit(a))
     }
 
     public func gpx() -> Data {

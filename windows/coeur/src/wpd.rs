@@ -1,5 +1,5 @@
 //! Liaison MTP par l'API « Windows Portable Devices », celle de l'Explorateur : aucun pilote à installer.
-use crate::appareil::{modifiable, texte, transvaser, Marque, Mtp, Objet};
+use crate::appareil::{est_trace, modifiable, texte, transvaser, Marque, Mtp, Objet};
 use crate::{Res, Souci};
 use std::io::{Read, Write};
 use windows::core::{Interface, GUID, PWSTR};
@@ -50,7 +50,7 @@ impl Appareil {
         let client: IPortableDeviceValues = CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER)?;
         client.SetStringValue(&WPD_CLIENT_NAME, &HSTRING::from("Mapaqui"))?;
         client.SetUnsignedIntegerValue(&WPD_CLIENT_MAJOR_VERSION, 0)?;
-        client.SetUnsignedIntegerValue(&WPD_CLIENT_MINOR_VERSION, 2)?;
+        client.SetUnsignedIntegerValue(&WPD_CLIENT_MINOR_VERSION, 4)?;
         client.SetUnsignedIntegerValue(&WPD_CLIENT_REVISION, 0)?;
         client.SetUnsignedIntegerValue(&WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE, 0x0002_0000)?; // SECURITY_IMPERSONATION
         let appareil: IPortableDevice = CoCreateInstance(&PortableDeviceFTM, None, CLSCTX_INPROC_SERVER)?;
@@ -65,17 +65,29 @@ impl Appareil {
             let i = a.infos(&id)?;
             if i.genre != WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT || i.categorie != WPD_FUNCTIONAL_CATEGORY_STORAGE { continue }
             let d = if marque == Marque::Polar { Some(id.clone()) } else {
-                let mut trouve = None;
-                for e in a.enfants(&id)? {
-                    let j = a.infos(&e)?;
-                    if j.genre == WPD_CONTENT_TYPE_FOLDER && j.nom.eq_ignore_ascii_case("GARMIN") { trouve = Some(e); break }
-                }
-                trouve
+                a.sous_dossier(&id, "GARMIN")?
             };
             if let Some(d) = d { a.stock = id; a.dossier = d; return Ok(a) }
         }
         // Une montre verrouillée ou pas encore prête ne montre aucun stockage.
         Err(windows::Win32::Foundation::ERROR_NOT_READY.into())
+    }
+
+    unsafe fn sous_dossier(&self, dans: &str, nom: &str) -> W<Option<String>> {
+        for e in self.enfants(dans)? {
+            let i = self.infos(&e)?;
+            if i.genre == WPD_CONTENT_TYPE_FOLDER && i.nom.eq_ignore_ascii_case(nom) { return Ok(Some(e)) }
+        }
+        Ok(None)
+    }
+
+    unsafe fn fichiers(&self, dossier: &str) -> W<Vec<Objet>> {
+        let mut l = Vec::new();
+        for id in self.enfants(dossier)? {
+            let i = self.infos(&id)?;
+            if i.genre != WPD_CONTENT_TYPE_FOLDER && i.genre != WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT { l.push(Objet { id, nom: i.nom, octets: i.octets }) }
+        }
+        Ok(l)
     }
 
     unsafe fn enfants(&self, id: &str) -> W<Vec<String>> {
@@ -101,10 +113,10 @@ impl Appareil {
         })
     }
 
-    unsafe fn ecrire_(&self, nom: &str, octets: u64, de: &mut dyn Read, avance: &mut dyn FnMut(u64) -> Res<()>) -> Res<()> {
+    unsafe fn ecrire_(&self, dossier: &str, nom: &str, octets: u64, de: &mut dyn Read, avance: &mut dyn FnMut(u64) -> Res<()>) -> Res<()> {
         let flux = (|| -> W<(IStream, u32)> {
             let v: IPortableDeviceValues = CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER)?;
-            v.SetStringValue(&WPD_OBJECT_PARENT_ID, &HSTRING::from(&self.dossier))?;
+            v.SetStringValue(&WPD_OBJECT_PARENT_ID, &HSTRING::from(dossier))?;
             v.SetUnsignedLargeIntegerValue(&WPD_OBJECT_SIZE, octets)?;
             v.SetStringValue(&WPD_OBJECT_ORIGINAL_FILE_NAME, &HSTRING::from(nom))?;
             v.SetStringValue(&WPD_OBJECT_NAME, &HSTRING::from(nom))?;
@@ -147,23 +159,22 @@ impl Mtp for Appareil {
             Ok((v.GetUnsignedLargeIntegerValue(&WPD_STORAGE_CAPACITY).unwrap_or(0), v.GetUnsignedLargeIntegerValue(&WPD_STORAGE_FREE_SPACE_IN_BYTES).unwrap_or(0)))
         }
     }
-    fn lister(&self) -> Res<Vec<Objet>> {
-        unsafe {
-            let mut l = Vec::new();
-            for id in self.enfants(&self.dossier).map_err(|_| texte("occupee"))? {
-                let i = self.infos(&id).map_err(|_| texte("occupee"))?;
-                if i.genre != WPD_CONTENT_TYPE_FOLDER && i.genre != WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT { l.push(Objet { id, nom: i.nom, octets: i.octets }) }
-            }
-            Ok(l)
-        }
+    fn lister(&self) -> Res<Vec<Objet>> { unsafe { self.fichiers(&self.dossier).map_err(|_| texte("occupee")) } }
+    fn lister_dans(&self, dossier: &str) -> Res<Option<Vec<Objet>>> {
+        unsafe { self.sous_dossier(&self.dossier, dossier).and_then(|d| d.map(|d| self.fichiers(&d)).transpose()).map_err(|_| texte("occupee")) }
     }
     fn lire(&self, o: &Objet, vers: &mut dyn Write, avance: &mut dyn FnMut(u64) -> Res<()>) -> Res<()> { unsafe { self.lire_(o, vers, avance) } }
-    fn ecrire(&self, nom: &str, octets: u64, de: &mut dyn Read, avance: &mut dyn FnMut(u64) -> Res<()>) -> Res<()> { unsafe { self.ecrire_(nom, octets, de, avance) } }
+    fn ecrire(&self, dossier: Option<&str>, nom: &str, octets: u64, de: &mut dyn Read, avance: &mut dyn FnMut(u64) -> Res<()>) -> Res<()> {
+        unsafe {
+            let sous = match dossier { Some(d) => Some(self.sous_dossier(&self.dossier, d).map_err(com)?.ok_or_else(|| texte("parcours"))?), None => None };
+            self.ecrire_(sous.as_ref().unwrap_or(&self.dossier), nom, octets, de, avance)
+        }
+    }
     fn supprimer(&self, o: &Objet) -> Res<()> {
         unsafe {
             // Dernière vérification, juste avant le geste : l'identifiant désigne-t-il toujours ce fichier ?
             let i = self.infos(&o.id).map_err(com)?;
-            if i.nom != o.nom || i.octets != o.octets || !modifiable(&i.nom) || i.genre == WPD_CONTENT_TYPE_FOLDER { return Err(texte("introuvable")) }
+            if i.nom != o.nom || i.octets != o.octets || !(modifiable(&i.nom) || est_trace(&i.nom)) || i.genre == WPD_CONTENT_TYPE_FOLDER { return Err(texte("introuvable")) }
             self.supprimer_(o).map_err(com)
         }
     }

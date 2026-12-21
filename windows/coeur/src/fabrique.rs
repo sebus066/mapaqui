@@ -100,6 +100,7 @@ lower-case
 route
 index
 order-by-decreasing-area
+add-pois-to-areas
 generate-sea: {MER}
 family-id: {famille}
 product-id: 1

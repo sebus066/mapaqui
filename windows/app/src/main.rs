@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
-use topo_coeur::{appareil::*, fabrique, grande::*, options::*, outils, theme::THEMES, zone::Zone, CarteFaite, Souci, Suivi};
+use topo_coeur::{appareil::*, chemins::{self, Chemins}, fabrique, fit, grande::*, options::*, outils, theme::THEMES, trace::*, zone::Zone, CarteFaite, Souci, Suivi};
 
 mod tuiles;
 
@@ -21,6 +21,11 @@ struct App {
     /// Création, envoi ou suppression en cours : une seule à la fois.
     occupe: AtomicBool,
     carte: Mutex<Option<CarteFaite>>,
+    chemins: Chemins,
+    /// Arrêt du calcul de tracé en cours ; chaque calcul a le sien.
+    calcul: Mutex<Arc<AtomicBool>>,
+    /// Parcours de l'appareil, tels que montrés à l'utilisateur. La page ne connaît que leur identifiant.
+    traces: Mutex<Vec<TraceMontre>>,
 }
 type Etat_<'a> = State<'a, Arc<App>>;
 type Rep<T> = Result<T, Value>;
@@ -30,6 +35,8 @@ fn dire(e: Souci) -> Value { match e { Souci::Annule => json!({ "annule": true }
 
 impl App {
     fn region(&self, id: &str) -> Rep<&Region> { self.regions.iter().find(|r| r.id == id).ok_or_else(|| json!({ "message": "Région inconnue." })) }
+    fn trace(&self, id: &str) -> Rep<TraceMontre> { self.traces.lock().unwrap().iter().find(|t| t.id() == id).cloned().ok_or_else(|| dire(texte("change"))) }
+    fn nouveau_calcul(&self) -> Arc<AtomicBool> { let n = Arc::new(AtomicBool::new(false)); *self.calcul.lock().unwrap() = n.clone(); n }
     fn grande(&self) -> GrandeCarte<'_> { GrandeCarte { ressources: &self.ressources, travail: &self.travail } }
 }
 
@@ -53,9 +60,15 @@ async fn ailleurs<T: Send + 'static>(f: impl FnOnce() -> Rep<T> + Send + 'static
 fn demarrer(a: Etat_) -> Value {
     let regions: Vec<_> = a.regions.iter().map(|r| json!({ "id": r.id, "nom": r.nom, "parent": r.parent, "continent": r.continent })).collect();
     let elements = |l: std::collections::BTreeSet<Element>| l.into_iter().map(|e| e.id()).collect::<Vec<_>>();
-    let gardees = std::fs::read(a.travail.join("options.json")).ok().and_then(|d| serde_json::from_slice::<Options>(&d).ok()).unwrap_or_default();
+    let mut gardees = std::fs::read(a.travail.join("options.json")).ok().and_then(|d| serde_json::from_slice::<Options>(&d).ok()).unwrap_or_default();
+    let vu = a.travail.join("points-remarquables");
+    if !vu.exists() {
+        gardees.completer();
+        if let Ok(d) = serde_json::to_vec(&gardees) { let _ = std::fs::write(a.travail.join("options.json"), d); }
+        let _ = std::fs::write(vu, "");
+    }
     json!({
-        "regions": regions, "themes": THEMES, "options": gardees, "surfaceMax": Zone::SURFACE_MAX,
+        "regions": regions, "themes": THEMES, "options": gardees, "surfaceMax": Zone::SURFACE_MAX, "trace": std::fs::read(a.travail.join("trace.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()),
         "groupes": Groupe::TOUS.map(|g| json!({ "titre": g.titre(), "elements": Element::TOUS.iter().filter(|e| e.groupe() == g).map(|e| json!({ "id": e.id(), "titre": e.titre() })).collect::<Vec<_>>() })),
         "modeles": [["Essentiel", elements(Options::essentiel())], ["Rando", elements(Options::randonnee())], ["Vélo", elements(Options::cyclisme())], ["Tout", elements(Options::tout())]],
     })
@@ -149,11 +162,11 @@ async fn supprimer(app: AppHandle, a: Etat_<'_>, cartes: Vec<Carte>) -> Rep<()> 
 }
 
 /// Choix d'un fichier par la fenêtre de Windows ; `None` si l'utilisateur renonce.
-async fn choisir(app: &AppHandle, titre: &str, filtre: Option<(&str, &str)>, enregistrer: Option<&str>) -> Option<PathBuf> {
+async fn choisir(app: &AppHandle, titre: &str, filtre: Option<(&str, &[&str])>, enregistrer: Option<&str>) -> Option<PathBuf> {
     let mut d = app.dialog().file().set_title(titre);
     if let Some(w) = app.get_webview_window("main") { d = d.set_parent(&w) }
     if let Ok(t) = app.path().download_dir() { d = d.set_directory(t) }
-    if let Some((n, e)) = filtre { d = d.add_filter(n, &[e]) }
+    if let Some((n, e)) = filtre { d = d.add_filter(n, e) }
     // Prévu pour les essais automatiques : pas de fenêtre à cliquer.
     if let Some(v) = std::env::var_os("TOPO_FICHIER") { return Some(v.into()) }
     if let Some(n) = enregistrer { d = d.set_file_name(n) }
@@ -165,7 +178,7 @@ async fn choisir(app: &AppHandle, titre: &str, filtre: Option<(&str, &str)>, enr
 #[tauri::command]
 async fn choisir_copie(app: AppHandle, carte: Carte) -> Rep<Option<PathBuf>> {
     if !modifiable(&carte.fichier) { return Err(dire(texte("nom"))) }
-    Ok(choisir(&app, &format!("Où enregistrer la copie de « {} » ?", carte.titre()), Some(("Carte Garmin", "img")), Some(&carte.fichier)).await)
+    Ok(choisir(&app, &format!("Où enregistrer la copie de « {} » ?", carte.titre()), Some(("Carte Garmin", &["img"])), Some(&carte.fichier)).await)
 }
 #[tauri::command]
 async fn sauvegarder(app: AppHandle, a: Etat_<'_>, carte: Carte, vers: PathBuf) -> Rep<()> {
@@ -174,7 +187,7 @@ async fn sauvegarder(app: AppHandle, a: Etat_<'_>, carte: Carte, vers: PathBuf) 
 
 #[tauri::command]
 async fn choisir_carte(app: AppHandle, polar: bool) -> Rep<Option<Fichier>> {
-    let f = if polar { choisir(&app, "Choisis la carte téléchargée depuis Polar Flow", None, None).await } else { choisir(&app, "Choisis une carte Garmin (.img)", Some(("Carte Garmin", "img")), None).await };
+    let f = if polar { choisir(&app, "Choisis la carte téléchargée depuis Polar Flow", None, None).await } else { choisir(&app, "Choisis une carte Garmin (.img)", Some(("Carte Garmin", &["img"])), None).await };
     let Some(f) = f else { return Ok(None) };
     let nom = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if !polar && !est_une_carte(&f) { return Err(json!({ "message": format!("« {nom} » n'est pas une carte Garmin utilisable.") })) }
@@ -190,6 +203,117 @@ async fn ajouter(app: AppHandle, a: Etat_<'_>, chemin: PathBuf, polar: bool) -> 
         if !est_une_carte(&chemin) { return Err(texte("nom")) }
         let nom = chemin.file_name().unwrap_or_default().to_string_lossy().into_owned();
         a.appareils.envoyer(&CarteFaite { octets: outils::taille(&chemin), nom: nom.clone(), nom_montre: nom, fichier: chemin }, &a.annule, av)
+    }).await
+}
+
+// Tracés
+
+/// Le tracé en cours, retrouvé au prochain lancement.
+#[tauri::command]
+fn garder_trace(a: Etat_, etat: Value) { if let Ok(d) = serde_json::to_vec(&etat) { topo_coeur::relief::ecrire_entier(&a.travail.join("trace.json"), &d) } }
+
+#[derive(Deserialize)]
+struct Troncon { a: Point, b: Point, activite: Activite, suivre: bool, #[serde(default)] eviter: Vec<Point>,
+    /// Le premier point du tracé peut glisser jusqu'au chemin ; les suivants restent où ils sont.
+    libre: bool }
+
+/// Relie deux étapes, et donne l'altitude du terrain le long du tronçon.
+#[tauri::command]
+async fn troncon(a: Etat_<'_>, demande: Troncon) -> Rep<Value> {
+    let a = a.inner().clone();
+    ailleurs(move || {
+        let (d, stop) = (demande, a.nouveau_calcul());
+        let (mut p, mut remarque) = (vec![d.a, d.b], None);
+        if d.suivre {
+            match a.chemins.relier(d.a, d.b, d.activite, &d.eviter, &stop).map_err(dire)? {
+                Some(r) => { p = r; if !d.libre && d.a.distance(&p[0]) > 1.0 { p.insert(0, d.a) } }
+                None => remarque = Some(if d.activite == Activite::Route { "Aucune route goudronnée ne relie ces deux points : ligne droite à la place." } else { "Aucun chemin ne relie ces deux points : ligne droite à la place." }),
+            }
+        }
+        p = chemins::affiner(&p);
+        match chemins::altitudes(&p, Some(&a.travail.join("altitudes")), &stop) {
+            Ok(q) => p = q,
+            Err(Souci::Annule) => return Err(dire(Souci::Annule)),
+            Err(_) => remarque = Some("Le relief ne répond pas : pas d'altitude sur ce tronçon."),
+        }
+        Ok(json!({ "points": p, "remarque": remarque }))
+    }).await
+}
+#[tauri::command]
+fn arreter_trace(a: Etat_) { a.calcul.lock().unwrap().store(true, Ordering::SeqCst) }
+
+#[tauri::command]
+async fn altitudes(a: Etat_<'_>, points: Vec<Point>) -> Rep<Vec<Point>> {
+    let a = a.inner().clone();
+    ailleurs(move || { let stop = a.nouveau_calcul(); chemins::altitudes(&points, Some(&a.travail.join("altitudes")), &stop).map_err(dire) }).await
+}
+
+#[tauri::command]
+async fn importer_trace(app: AppHandle) -> Rep<Option<Value>> {
+    let Some(f) = choisir(&app, "Choisis un tracé GPX ou FIT", Some(("Tracé", &["gpx", "fit"])), None).await else { return Ok(None) };
+    ailleurs(move || { let (t, autres) = Trace::lire(&f).map_err(dire)?; Ok(Some(json!({ "nom": t.nom, "points": t.points, "autres": autres }))) }).await
+}
+
+/// Demande où enregistrer, puis écrit. `genre` : « gpx » ou « fit ».
+async fn enregistrer(app: &AppHandle, nom: &str, genre: &str, contenu: Vec<u8>) -> Rep<()> {
+    let filtre: (&str, &[&str]) = if genre == "gpx" { ("Tracé GPX", &["gpx"]) } else { ("Parcours Garmin FIT", &["fit"]) };
+    let Some(f) = choisir(app, &format!("Où enregistrer « {nom} » ?"), Some(filtre), Some(&format!("{}.{}", fabrique::nom_fichier(nom), filtre.1[0]))).await else { return Ok(()) };
+    std::fs::write(f, contenu).map_err(|e| json!({ "message": format!("Le fichier n'a pas pu être enregistré : {e}") }))
+}
+#[tauri::command]
+async fn exporter_trace(app: AppHandle, trace: Trace, activite: Activite, genre: String) -> Rep<()> {
+    let d = if genre == "gpx" { trace.gpx() } else { fit::ecrire(&trace, activite) };
+    enregistrer(&app, &trace.nom, &genre, d).await
+}
+#[tauri::command]
+async fn envoyer_trace(app: AppHandle, a: Etat_<'_>, trace: Trace, activite: Activite) -> Rep<()> {
+    echange(app, a.inner().clone(), move |a, av| a.appareils.envoyer_trace(&fit::ecrire(&trace, activite), &format!("{}.fit", fabrique::nom_fichier(&trace.nom)), &a.annule, av)).await
+}
+
+/// Relit les parcours de l'appareil. L'avancement part sous le nom « lecture ».
+#[tauri::command]
+async fn traces(app: AppHandle, a: Etat_<'_>) -> Rep<Vec<TraceMontre>> {
+    let a = a.inner().clone();
+    ailleurs(move || {
+        let l = a.appareils.traces(&|p| { let _ = app.emit("lecture", p); }).map_err(dire)?;
+        *a.traces.lock().unwrap() = l.clone();
+        Ok(l)
+    }).await
+}
+#[tauri::command]
+fn ouvrir_trace(a: Etat_, id: &str) -> Rep<Trace> { a.trace(id)?.trace.ok_or_else(|| json!({ "message": "Ce tracé est illisible." })) }
+#[tauri::command]
+async fn sauvegarder_trace(app: AppHandle, a: Etat_<'_>, id: String, genre: String) -> Rep<()> {
+    let t = a.trace(&id)?;
+    let nom = t.nom().to_string();
+    let d = if genre == "gpx" { t.trace.map(|t| t.gpx()) } else { t.contenu }.ok_or_else(|| json!({ "message": "Ce tracé est illisible." }))?;
+    enregistrer(&app, &nom, &genre, d).await
+}
+/// La page a déjà demandé confirmation ; le moteur vérifie que le contenu n'a pas changé.
+#[tauri::command]
+async fn supprimer_traces(app: AppHandle, a: Etat_<'_>, ids: Vec<String>) -> Rep<()> {
+    let l = ids.iter().map(|i| a.trace(i)).collect::<Rep<Vec<_>>>()?;
+    echange(app, a.inner().clone(), move |a, av| {
+        for (i, t) in l.iter().enumerate() { a.appareils.supprimer_trace(t)?; av((i + 1) as f64 / l.len() as f64) }
+        Ok(())
+    }).await
+}
+#[tauri::command]
+async fn choisir_traces(app: AppHandle) -> Vec<PathBuf> {
+    if let Some(v) = std::env::var_os("TOPO_FICHIER") { return vec![v.into()] }
+    let mut d = app.dialog().file().set_title("Choisis un ou plusieurs tracés GPX ou FIT").add_filter("Tracé", &["gpx", "fit"]);
+    if let Some(w) = app.get_webview_window("main") { d = d.set_parent(&w) }
+    if let Ok(t) = app.path().download_dir() { d = d.set_directory(t) }
+    tauri::async_runtime::spawn_blocking(move || d.blocking_pick_files()).await.ok().flatten().into_iter().flatten().filter_map(|f| f.into_path().ok()).collect()
+}
+#[tauri::command]
+async fn ajouter_traces(app: AppHandle, a: Etat_<'_>, chemins: Vec<PathBuf>, activite: Activite) -> Rep<()> {
+    echange(app, a.inner().clone(), move |a, av| {
+        for (i, f) in chemins.iter().enumerate() {
+            let (nom, d) = Trace::pour_appareil(f, activite, &a.annule)?;
+            a.appareils.envoyer_trace(&d, &format!("{}.fit", fabrique::nom_fichier(&nom)), &a.annule, &|p| av((i as f64 + p) / chemins.len() as f64))?;
+        }
+        Ok(())
     }).await
 }
 
@@ -216,7 +340,8 @@ fn montrer_fichier(app: AppHandle, a: Etat_) { if let Some(c) = a.carte.lock().u
 /// Seulement ces adresses : la page ne peut pas en ouvrir d'autres.
 #[tauri::command]
 fn ouvrir_site(app: AppHandle, site: &str) {
-    let u = match site { "polar" => "https://flow.polar.com/maps", "osm" => "https://www.openstreetmap.org/copyright", "eox" => "https://s2maps.eu", _ => return };
+    let u = match site { "polar" => "https://flow.polar.com/maps", "osm" => "https://www.openstreetmap.org/copyright", "eox" => "https://s2maps.eu", "topo" => "https://opentopomap.org/about", "velo" => "https://www.cyclosm.org",
+        "ign" => "https://geoservices.ign.fr", "balises" => "https://waymarkedtrails.org", _ => return };
     let _ = app.opener().open_url(u, None::<&str>);
 }
 
@@ -249,7 +374,7 @@ fn main() {
             app.manage(Arc::new(App {
                 regions: Region::toutes(&ressources), ressources: sans_prefixe(ressources), travail,
                 appareils: Appareils::new(env("TOPO_VOLUMES"), if env("TOPO_VOLUMES").is_some() { Box::new(|| Ok(None)) } else { mtp_du_systeme() }),
-                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None),
+                annule: AtomicBool::new(false), occupe: AtomicBool::new(false), carte: Mutex::new(None), chemins: Chemins::default(), calcul: Default::default(), traces: Default::default(),
             }));
             Ok(())
         })
@@ -257,7 +382,8 @@ fn main() {
             if w.state::<Arc<App>>().occupe.load(Ordering::SeqCst) { api.prevent_close(); let _ = w.emit("fermeture", ()); }
         })
         .invoke_handler(tauri::generate_handler![demarrer, garder_options, region, regions_pretes, etat_region, oublier_region, creer, annuler, appareil, envoyer, supprimer,
-            choisir_copie, sauvegarder, choisir_carte, ajouter, chercher, montrer_fichier, ouvrir_site, quitter])
+            choisir_copie, sauvegarder, choisir_carte, ajouter, chercher, montrer_fichier, ouvrir_site, quitter,
+            garder_trace, troncon, arreter_trace, altitudes, importer_trace, exporter_trace, envoyer_trace, traces, ouvrir_trace, sauvegarder_trace, supprimer_traces, choisir_traces, ajouter_traces])
         .run(contexte)
         .expect("la fenêtre n'a pas pu s'ouvrir");
 }
@@ -269,5 +395,9 @@ fn sans_prefixe(p: PathBuf) -> PathBuf { p.to_str().and_then(|s| s.strip_prefix(
 fn nettoyer(travail: &Path) {
     for e in std::fs::read_dir(travail).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with("atelier-") { let _ = std::fs::remove_dir_all(e.path()); }
+    }
+    // Images de fond et altitudes plus revues depuis trois mois.
+    for e in ["fond", "altitudes"].iter().flat_map(|d| std::fs::read_dir(travail.join(d)).into_iter().flatten().flatten()) {
+        if e.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a.as_secs() > 90 * 86400) { let _ = std::fs::remove_file(e.path()); }
     }
 }

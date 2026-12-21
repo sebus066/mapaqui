@@ -8,6 +8,7 @@
 </head>
 <body>
 <aside id="panneau">
+  <div class="segments" id="onglet" role="group" aria-label="Que veux-tu faire ?"><button data-v="carte">Carte</button><button data-v="trace">Tracé</button></div>
   <div id="reglages">
     <section>
       <h2>Étendue</h2>
@@ -38,6 +39,32 @@
       <p id="note-routage" class="aide petit" hidden>Ce qui est masqué n'est plus utilisé pour calculer un itinéraire sur l'appareil.</p>
     </section>
   </div>
+  <div id="tracage" hidden>
+    <section>
+      <h2><label for="nom-trace">Nom du tracé</label></h2>
+      <input id="nom-trace" type="text" maxlength="60" placeholder="Nom affiché sur l'appareil" autocomplete="off" spellcheck="false">
+    </section>
+    <section>
+      <h2>Dessiner</h2>
+      <div class="segments" id="activite" role="group" aria-label="Activité"></div>
+      <div class="segments" id="suivre" role="group" aria-label="Entre deux points"><button data-v="chemins">Suivre les chemins</button><button data-v="droite">Ligne droite</button></div>
+      <div id="aide-trace" class="aide" aria-live="polite"></div>
+      <p id="remarque" class="orange" role="status" hidden><svg class="i"><use href="#i-alerte"/></svg><span></span></p>
+      <div class="trois">
+        <button class="bouton" id="t-annuler" title="Annuler (Ctrl+Z)">Annuler</button><button class="bouton" id="t-retablir" title="Rétablir (Ctrl+Y)">Rétablir</button><button class="bouton" id="t-effacer">Effacer</button>
+        <button class="bouton" id="t-boucler" title="Revenir au départ, par un autre chemin si possible">Boucler</button><button class="bouton" id="t-retour" title="Revenir par le même chemin">Aller-retour</button><button class="bouton" id="t-inverser" title="Parcourir dans l'autre sens">Inverser</button>
+      </div>
+    </section>
+    <section id="bilan" hidden>
+      <h2>Profil</h2>
+      <div id="chiffres"></div>
+      <div id="profil"></div>
+    </section>
+    <section>
+      <h2>Fichiers</h2>
+      <div class="deux"><button class="bouton" id="t-importer" title="Ouvrir un tracé GPX ou FIT">Importer…</button><button class="bouton" id="t-exporter" aria-haspopup="menu">Exporter<svg class="i"><use href="#i-choix"/></svg></button></div>
+    </section>
+  </div>
   <footer>
     <div id="appareil"></div>
     <div id="action" aria-live="polite"></div>
@@ -52,7 +79,10 @@
     </div>
     <span></span>
     <button id="cadre-ici" class="verre" title="Placer la zone au milieu de la carte affichée"><svg class="i"><use href="#i-cadre"/></svg>Cadre ici</button>
-    <div class="segments verre" id="fond" role="group" aria-label="Fond"><button data-v="plan">Plan</button><button data-v="satellite">Satellite</button></div>
+    <div id="fond" class="verre">
+      <button id="bouton-fond" aria-expanded="false" title="Choisir la carte affichée"><svg class="i"><use href="#i-couches"/></svg><span></span></button>
+      <div id="choix-fond" hidden></div>
+    </div>
   </div>
   <div id="etiquette" class="verre"></div>
 </main>
@@ -61,7 +91,7 @@
   <input type="text" placeholder="Chercher un pays, une région…" aria-label="Chercher un pays, une région" autocomplete="off" spellcheck="false">
   <div class="liste"></div>
 </dialog>
-<dialog id="gestion" aria-label="Cartes de l'appareil"></dialog>
+<dialog id="gestion" aria-label="Cartes et tracés de l'appareil"></dialog>
 <dialog id="question" role="alertdialog"><h3></h3><p></p><div class="boutons"></div></dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -80,6 +110,8 @@
     <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.5"/></symbol>
     <symbol id="i-coche" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-carte" viewBox="0 0 24 24"><path d="m3 6 6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5zM9 3.5V18M15 6v14.5"/></symbol>
+    <symbol id="i-couches" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5"/></symbol>
+    <symbol id="i-trace" viewBox="0 0 24 24"><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M8 5.5h7a3.5 3.5 0 0 1 0 7H9a3 3 0 0 0 0 6h7"/></symbol>
     <symbol id="i-bas" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-encore" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></symbol>
@@ -89,6 +121,7 @@
 <script src="leaflet/leaflet.js"></script>
 <script src="apercu.js"></script>
 <script src="carte.js"></script>
+<script src="trace.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

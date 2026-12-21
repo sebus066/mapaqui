@@ -2,7 +2,7 @@ import Foundation
 
 /// Calcule un itinéraire sur les chemins d'OpenStreetMap. Tout se passe sur le Mac ; seuls les chemins du secteur sont téléchargés, une fois.
 public actor Chemins {
-    struct Voie: Sendable { let id: Int64, noeuds: [Int64], pied, velo: Double, sens: Int } // coût 0 : interdit
+    struct Voie: Sendable { let id: Int64, noeuds: [Int64], c: Couts } // coût 0 : interdit
     struct Secteur: Sendable { var voies: [Voie] = [], lieux: [Int64: PointTrace] = [:] }
     private struct Case: Hashable { let x, y: Int }
     private static let pas = 0.04, maximum = 20
@@ -58,8 +58,8 @@ public actor Chemins {
                     let l = Substring(decoding: brut, as: UTF8.self)
                     if let k = attribut(l, "k"), let v = attribut(l, "v") { tags[String(k)] = String(v) }
                 } else if let w = id, c1 == 47, c2 == 119 { // </way>
-                    let (p, v, sens) = couts(tags)
-                    if p > 0 || v > 0, refs.count > 1 { s.voies.append(Voie(id: w, noeuds: refs, pied: p, velo: v, sens: sens)) }
+                    let c = couts(tags)
+                    if c.pied > 0 || c.route > 0 || c.vtt > 0, refs.count > 1 { s.voies.append(Voie(id: w, noeuds: refs, c: c)) }
                     id = nil
                 }
             }
@@ -68,43 +68,57 @@ public actor Chemins {
         return s
     }
 
+    struct Couts { var pied = 0.0, route = 0.0, vtt = 0.0, sens = 0 }
+
     /// Coût par mètre, 1 pour un chemin idéal, plus pour ce qu'on préfère éviter, 0 si c'est interdit.
-    static func couts(_ t: [String: String]) -> (pied: Double, velo: Double, sens: Int) {
-        guard let h = t["highway"], t["area"] != "yes" else { return (0, 0, 0) }
-        var pied: Double, velo: Double
+    /// Vélo de route : bitume et voies cyclables. VTT : pistes et sentiers d'abord, routes pour les relier.
+    static func couts(_ t: [String: String]) -> Couts {
+        guard let h = t["highway"], t["area"] != "yes", t["motorroad"] != "yes" else { return Couts() }
+        var c = Couts()
         switch h {
-        case "path": (pied, velo) = (1, 1.5)
-        case "track": (pied, velo) = (1, 1.15)
-        case "footway", "bridleway": (pied, velo) = (1, 1.8)
-        case "pedestrian": (pied, velo) = (1.05, 1.6)
-        case "steps": (pied, velo) = (1.1, 0)
-        case "cycleway": (pied, velo) = (1.15, 1)
-        case "living_street", "residential", "service", "road": (pied, velo) = (1.15, 1.15)
-        case "unclassified": (pied, velo) = (1.25, 1.05)
-        case "tertiary", "tertiary_link": (pied, velo) = (1.5, 1.15)
-        case "secondary", "secondary_link": (pied, velo) = (2.2, 1.5)
-        case "primary", "primary_link": (pied, velo) = (3.5, 2.5)
-        case "trunk", "trunk_link": (pied, velo) = (6, 5)
-        default: return (0, 0, 0) // autoroutes, chantiers, projets, via ferrata…
+        case "path": (c.pied, c.route, c.vtt) = (1, 1.3, 1)
+        case "track": (c.pied, c.route, c.vtt) = (1, 1.2, 1)
+        case "bridleway": (c.pied, c.route, c.vtt) = (1, 0, 1.1)
+        case "footway": (c.pied, c.route, c.vtt) = (1, 0, 1.8)
+        case "pedestrian": (c.pied, c.route, c.vtt) = (1.05, 2, 1.8)
+        case "steps": (c.pied, c.route, c.vtt) = (1.1, 0, 0)
+        case "cycleway": (c.pied, c.route, c.vtt) = (1.15, 1, 1.2)
+        case "living_street", "residential", "road": (c.pied, c.route, c.vtt) = (1.15, 1.1, 1.35)
+        case "service": (c.pied, c.route, c.vtt) = (1.15, 1.3, 1.35)
+        case "unclassified": (c.pied, c.route, c.vtt) = (1.25, 1, 1.4)
+        case "tertiary", "tertiary_link": (c.pied, c.route, c.vtt) = (1.5, 1, 1.7)
+        case "secondary", "secondary_link": (c.pied, c.route, c.vtt) = (2.2, 1.15, 2.5)
+        case "primary", "primary_link": (c.pied, c.route, c.vtt) = (3.5, 1.8, 4)
+        case "trunk", "trunk_link": (c.pied, c.route, c.vtt) = (6, 5, 8)
+        default: return c // autoroutes, chantiers, projets, via ferrata…
         }
-        if t["motorroad"] == "yes" { return (0, 0, 0) }
         let non: Set = ["no", "private", "use_sidepath"], oui: Set = ["yes", "designated", "permissive", "destination"]
-        if let a = t["access"], non.contains(a) { pied = 0; velo = 0 }
-        func droit(_ c: String, _ v: inout Double, _ defaut: Double) {
-            guard let a = t[c] else { return }
+        if let a = t["access"], non.contains(a) { c.pied = 0; c.route = 0; c.vtt = 0 }
+        func droit(_ cle: String, _ v: inout Double, _ defaut: Double) {
+            guard let a = t[cle] else { return }
             if non.contains(a) { v = 0 } else if oui.contains(a), v == 0 { v = defaut }
         }
-        droit("foot", &pied, 1.2)
-        if h != "steps" { droit("bicycle", &velo, 1.3) }
-        if t["bicycle"] == "designated", velo > 0 { velo = 1 }
+        droit("foot", &c.pied, 1.2)
+        if h != "steps" { droit("bicycle", &c.route, 1.6); droit("bicycle", &c.vtt, 1.3) }
+
+        // Revêtement : décisif pour un vélo de route. Sans indication, un chemin ou une piste est supposé non goudronné.
+        let sol = t["surface"] ?? "", chemin = ["path", "track", "bridleway"].contains(h), cyclable = h == "cycleway" || t["bicycle"] == "designated"
+        let bitume = ["asphalt", "paved", "chipseal", "concrete", "paving_stones", "metal", "wood"].contains(sol) || sol.hasPrefix("concrete:") || (sol.isEmpty && (t["tracktype"] == "grade1" || !chemin))
+        if !bitume, c.route > 0 {
+            if ["compacted", "fine_gravel", "sett", "cobblestone", "unhewn_cobblestone"].contains(sol) { c.route *= cyclable ? 1.5 : 2.5 } // voies vertes stabilisées, pavés
+            else if sol.isEmpty, cyclable { c.route *= 2 }
+            else { c.route = 0 }
+        }
         // Passages alpins difficiles : seulement s'il n'y a pas d'autre solution.
         if let s = t["sac_scale"] {
-            if s == "alpine_hiking" { pied *= 2; velo *= 6 } else if s.hasSuffix("_alpine_hiking") { pied *= 4; velo = 0 } else if s == "demanding_mountain_hiking" { velo *= 4 }
+            c.route = 0
+            if s == "alpine_hiking" { c.pied *= 2; c.vtt *= 6 } else if s.hasSuffix("_alpine_hiking") { c.pied *= 4; c.vtt = 0 }
+            else if s == "demanding_mountain_hiking" { c.vtt *= 4 } else if s == "mountain_hiking" { c.vtt *= 1.3 }
         }
-        var sens = ["yes", "1", "true"].contains(t["oneway"]) ? 1 : t["oneway"] == "-1" ? -1 : 0
-        if sens == 0, t["junction"] == "roundabout" { sens = 1 }
-        if t["oneway:bicycle"] == "no" || (t["cycleway"] ?? "").hasPrefix("opposite") { sens = 0 }
-        return (pied, velo, sens)
+        if let m = t["mtb:scale"]?.first?.wholeNumberValue, m >= 3 { c.vtt *= m == 3 ? 1.5 : 4 }
+        if ["1", "true", "yes"].contains(t["oneway"]) { c.sens = 1 } else if t["oneway"] == "-1" { c.sens = -1 } else if t["junction"] == "roundabout" { c.sens = 1 }
+        if t["oneway:bicycle"] == "no" || (t["cycleway"] ?? "").hasPrefix("opposite") { c.sens = 0 }
+        return c
     }
 
     // MARK: Recherche
@@ -121,7 +135,7 @@ public actor Chemins {
             numero[id] = lieux.count; lieux.append(p); suite.append([]); return lieux.count - 1
         }
         for s in secteurs { for v in s.voies where vues.insert(v.id).inserted {
-            let c = act == .pied ? v.pied : v.velo, sens = act == .pied ? 0 : v.sens
+            let c = act == .pied ? v.c.pied : act == .route ? v.c.route : v.c.vtt, sens = act == .pied ? 0 : v.c.sens
             guard c > 0 else { continue }
             var avant: Int?
             for id in v.noeuds {

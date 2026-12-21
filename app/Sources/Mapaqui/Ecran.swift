@@ -20,14 +20,20 @@ struct Ecran: View {
                     if m.onglet == .carte { Button { m.cadreIci() } label: { Label("Cadre ici", systemImage: "viewfinder") }
                         .help("Placer la zone au milieu de la carte affichée").disabled(m.occupe)
                         .buttonStyle(Pastille()).opacity(m.region == nil ? 1 : 0).disabled(m.region != nil) }
-                    Picker("Fond", selection: $m.fond) { ForEach(Modele.Fond.allCases) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        .padding(5).background(.thickMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Menu {
+                        Picker("Fond de carte", selection: $m.fond) { ForEach(Modele.Fond.allCases) { Text($0.detail).tag($0) } }.pickerStyle(.inline)
+                        Picker("Itinéraires balisés par-dessus", selection: $m.balisage) {
+                            Text("Aucun").tag(Modele.Balisage?.none)
+                            ForEach(Modele.Balisage.allCases) { Text($0.rawValue).tag(Modele.Balisage?.some($0)) }
+                        }.pickerStyle(.inline)
+                    } label: { Label("Fond : \(m.fond.rawValue)", systemImage: "square.3.layers.3d") }
+                        .menuStyle(.button).buttonStyle(Pastille()).fixedSize().help("Choisir la carte affichée")
                 }
                 .padding(12)
                 if m.onglet == .carte { EtiquetteZone().frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 16) }
-                if m.fond == .topo {
-                    Text("Données © OpenStreetMap, SRTM  ·  Fond © OpenTopoMap (CC-BY-SA)").font(.caption2).foregroundStyle(.black.opacity(0.75))
+                let credits = [m.fond.credit, m.balisage.map { _ in "Itinéraires © Waymarked Trails (CC-BY-SA)" }].compactMap { $0 }
+                if !credits.isEmpty {
+                    Text(credits.joined(separator: "  ·  ")).font(.caption2).foregroundStyle(.black.opacity(0.75))
                         .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.75), in: .rect(cornerRadius: 4))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(6).allowsHitTesting(false)
                 }

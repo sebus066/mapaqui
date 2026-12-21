@@ -200,6 +200,7 @@ latin1
 lower-case
 route
 order-by-decreasing-area
+add-pois-to-areas
 generate-sea: {}
 family-id: {famille}
 product-id: 1

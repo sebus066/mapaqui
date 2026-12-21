@@ -24,6 +24,31 @@ extension CarteMontre {
     }
 }
 
+/// Parcours présent sur l'appareil, avec sa copie de lecture sur le Mac.
+public struct TraceMontre: Identifiable, Equatable, Sendable {
+    public let dossier, fichier: String
+    public let octets: Int64
+    /// `nil` si l'appareil n'a pas laissé lire le fichier.
+    public let copie: URL?
+    public let nom: String
+    public let distance, montee: Double?
+    public var id: String { dossier + "/" + fichier }
+    /// Déposé, mais pas encore rangé : l'appareil le fera une fois débranché.
+    public var enAttente: Bool { dossier == "NewFiles" }
+    public var lisible: Bool { distance != nil }
+    /// Sans copie, impossible de vérifier que c'est toujours le même fichier.
+    public var supprimable: Bool { copie != nil }
+
+    /// `nil` pour un fichier de « NewFiles » qui n'est pas un parcours : séance, réglages…
+    init?(dossier: String, fichier: String, octets: Int64, copie: URL?) {
+        let d = copie.flatMap { try? Data(contentsOf: $0) }, type = d.flatMap(FIT.type)
+        if dossier == "NewFiles" ? type != 6 : type != nil && type != 6 { return nil }
+        let base = String(fichier.dropLast(4)), t = d.flatMap { $0.count > 12 ? try? FIT.lire($0, nom: base) : nil }
+        self.dossier = dossier; self.fichier = fichier; self.octets = octets; self.copie = copie
+        nom = t?.nom ?? base; distance = t?.distance; montee = t?.denivele?.montee
+    }
+}
+
 public enum Marque: String, Sendable { case garmin, polar }
 
 /// Famille d'appareil, pour parler de « l'Edge » ou de « la montre ».
@@ -79,7 +104,7 @@ public struct Montre: Sendable {
 
     /// Dépose un parcours FIT. L'appareil le range dans ses parcours quand on le débranche.
     public func envoyerTrace(_ f: URL, nom: String, avancement: @escaping @Sendable (Double) -> Void) async throws {
-        guard nom.lowercased().hasSuffix(".fit"), !nom.hasPrefix("."), !nom.contains(where: { "/\\\t\n".contains($0) }) else { throw Souci(texte("envoi")) }
+        guard Self.nomDeTrace(nom) else { throw Souci(texte("envoi")) }
         if let v = etatVolume(), let d = v.dossier {
             let fm = FileManager.default, depot = d.appendingPathComponent("NewFiles"), fin = depot.appendingPathComponent(nom)
             var dossier: ObjCBool = false
@@ -97,6 +122,50 @@ public struct Montre: Sendable {
             return avancement(1)
         }
         try await commande(["envoyer-trace", f.path, nom], ligne: progres(avancement))
+    }
+
+    static let dossiersTraces = ["Courses", "NewFiles"]
+
+    /// Parcours de l'appareil. Chacun est copié dans `cache` pour connaître son vrai nom et sa distance.
+    public func traces(cache: URL, avancement: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [TraceMontre] {
+        let fm = FileManager.default
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        var l: [TraceMontre] = []
+        if let d = etatVolume()?.dossier {
+            for n in Self.dossiersTraces {
+                let lu = (try? fm.contentsOfDirectory(at: d.appendingPathComponent(n), includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+                for u in lu where Self.nomDeTrace(u.lastPathComponent) && (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                    let o = octets(u), copie = cache.appendingPathComponent("\(n)-\(u.lastPathComponent)")
+                    guard o <= 20_000_000 else { continue }
+                    let ok = (try? Data(contentsOf: u).write(to: copie, options: .atomic)) != nil
+                    if let t = TraceMontre(dossier: n, fichier: u.lastPathComponent, octets: o, copie: ok ? copie : nil) { l.append(t) }
+                }
+            }
+        } else {
+            let r = try await lancer(outil, ["traces", cache.path], ligne: progres(avancement))
+            if let e = erreur(r.sortie) { throw Souci(texte(e)) }
+            guard r.code == 0, r.sortie.split(separator: "\n").contains("FIN") else { throw Souci(texte("interrompu")) }
+            for x in r.sortie.split(separator: "\n") {
+                let c = x.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                guard c.count == 5, c[0] == "TRACE" else { continue }
+                if let t = TraceMontre(dossier: c[1], fichier: c[2], octets: Int64(c[3]) ?? 0, copie: c[4].isEmpty ? nil : URL(fileURLWithPath: c[4])) { l.append(t) }
+            }
+        }
+        return l.sorted { $0.nom.localizedStandardCompare($1.nom) == .orderedAscending }
+    }
+
+    public func supprimerTrace(_ t: TraceMontre) async throws {
+        guard Self.nomDeTrace(t.fichier), Self.dossiersTraces.contains(t.dossier), let copie = t.copie else { throw Souci(texte("nom-trace")) }
+        if let d = etatVolume()?.dossier {
+            let u = d.appendingPathComponent(t.dossier).appendingPathComponent(t.fichier)
+            guard FileManager.default.contentsEqual(atPath: u.path, andPath: copie.path) else { throw Souci(texte("change")) }
+            do { return try FileManager.default.removeItem(at: u) } catch { throw Souci(texte("suppression")) }
+        }
+        try await commande(["supprimer-trace", t.dossier, t.fichier, copie.path])
+    }
+
+    private static func nomDeTrace(_ n: String) -> Bool {
+        n.count > 4 && n.lowercased().hasSuffix(".fit") && !n.hasPrefix(".") && !n.contains { "/\\\t\n".contains($0) }
     }
 
     /// Copie une carte officielle, téléchargée depuis Polar Flow, sur une montre Polar.
@@ -209,6 +278,8 @@ public struct Montre: Sendable {
         case "verification": "La copie semble incomplète. Supprime la carte de l'appareil, puis renvoie-la."
         case "introuvable": "Cette carte n'est plus sur l'appareil."
         case "nom": "Ce fichier est protégé : c'est un fond livré par Garmin, ou ce n'est pas une carte."
+        case "nom-trace": "Ce fichier n'est pas un parcours que Mapaqui peut supprimer."
+        case "change": "Ce tracé a changé ou n'est plus sur l'appareil. La liste vient d'être relue : vérifie, puis réessaie."
         case "lecture": "La copie vers le Mac a échoué. Rebranche l'appareil, puis réessaie."
         case "suppression": "L'appareil a refusé la suppression."
         default: "La liaison avec l'appareil a été interrompue. Rebranche-le, puis réessaie."

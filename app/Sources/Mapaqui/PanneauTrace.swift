@@ -53,6 +53,8 @@ struct PanneauTrace: View {
 
     private var aide: String {
         t.vide ? "Clique sur la carte pour poser le départ."
+            : t.etat.etapes.count == 1 && t.activite == .route ? "Clique plus loin : le tracé reste sur le goudron et les pistes cyclables."
+            : t.etat.etapes.count == 1 && t.activite == .vtt ? "Clique plus loin : le tracé préfère les pistes et les sentiers."
             : t.etat.etapes.count == 1 ? "Clique plus loin pour poser le point suivant."
             : "Clique pour continuer. Glisse un point pour le déplacer, clic droit pour le supprimer."
     }

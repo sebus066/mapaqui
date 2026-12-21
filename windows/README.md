@@ -1,6 +1,8 @@
 # Mapaqui pour Windows
 
-La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMap avec relief, les copie en USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil. Elle propose les mêmes styles, les mêmes 26 éléments à cocher et les mêmes 547 pays et régions que la version Mac.
+La version Windows de Mapaqui. Elle crée des cartes topographiques OpenStreetMap avec relief, les copie en USB sur une montre ou un GPS Garmin, et gère les cartes déjà présentes sur l'appareil. Elle dessine aussi des tracés à pied, en vélo de route ou en VTT, les importe, les exporte et gère ceux de l'appareil. Elle propose les mêmes styles, les mêmes 36 éléments à cocher et les mêmes 547 pays et régions que la version Mac. Seul le fond Plan d'Apple n'existe pas sous Windows.
+
+Ce texte décrit la version 0.4.1, qui n'est pas encore publiée. L'installateur 0.2.0 ci-dessous n'a ni les tracés, ni les points remarquables.
 
 > **Pas encore essayée sur un vrai PC, ni avec une vraie montre ou un vrai GPS.** Tous les essais ont été faits sur des machines Windows de GitHub, avec des appareils simulés. Voir [Ce qui est vérifié](#ce-qui-est-vérifié).
 
@@ -18,7 +20,7 @@ Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles rest
 
 - Une carte déjà présente sur l'appareil n'est jamais écrasée.
 - Les fonds Garmin d'origine (`gmap*.img`, `D1234567A.img`…) ne sont ni copiés, ni remplacés, ni supprimés.
-- Chaque suppression est confirmée, et le fichier est contrôlé une dernière fois (nom et taille) juste avant.
+- Chaque suppression est confirmée, et le fichier est contrôlé une dernière fois juste avant : nom et taille pour une carte, contenu entier pour un tracé.
 - Un envoi annulé ou interrompu ne laisse pas de carte incomplète quand l'appareil répond encore. Si le câble est arraché, l'appareil peut garder un morceau de fichier : supprime-le avec « Gérer ».
 
 ## Ce qui est vérifié
@@ -27,7 +29,8 @@ Les données et les cartes sont dans `%LOCALAPPDATA%\Mapaqui Cartes`. Elles rest
 | --- | --- |
 | Même carte que sur Mac | Andorre faite sous Windows et sur Mac à partir des mêmes données : même taille, relief identique. Pareil pour Chypre, avec ce moteur sur Mac. Les petits écarts restants existent aussi entre deux fabrications de l'app Mac |
 | Styles et choix d'éléments | 340 fichiers identiques à ceux du Mac |
-| Application installée | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
+| Tracés et fonds de carte | Fenêtre ouverte sur Mac avec un faux Edge : dessin, modification, export, import, envoi, liste, suppression, tous les fonds. Le même départ et la même arrivée, à pied, donnent le même tracé que l'app Mac. Rien de tout cela n'a encore tourné sous Windows |
+| Application installée (0.2.0) | Installée, ouverte, pilotée automatiquement puis désinstallée sur Windows Server : création, annulation, envoi, copie, suppression, choix d'un pays, recherche |
 | Appareil monté comme une clé USB | Faux Edge sur un disque virtuel |
 | Liaison MTP, celle des montres | Fausse Forerunner 965 en USB, avec le vrai pilote de Windows : envoi, copie, suppression, arrêt en plein envoi, fonds Garmin refusés. Essai fait avec l'outil en ligne de commande, qui partage son code avec l'application |
 
@@ -59,10 +62,11 @@ L'installateur est dans `target\release\bundle\nsis`. GitHub fait la même chose
 - `coeur` : le moteur en Rust (téléchargement, relief, styles, fabrication, dialogue avec l'appareil) et `topo-cli`, son outil d'essai.
 - `coeur/src/appareil.rs` : toutes les protections. `coeur/src/wpd.rs` : la liaison MTP, par l'API Windows Portable Devices.
 - `app` : la fenêtre (Tauri). `ui` : l'interface en HTML, sans autre dépendance que Leaflet.
+- `coeur/src/chemins.rs`, `trace.rs` et `fit.rs` : les itinéraires, les tracés et le format des parcours Garmin. `ui/trace.js` : leur écran.
 - `essais/comparer.py` : compare deux cartes, leur relief et leurs styles.
 - `essais/fausse_montre.py` et `brancher.ps1` : une fausse montre USB, à réserver à une machine jetable car elle pose un pilote.
 - `essais/interface.mjs` et `faux-edge.ps1` : pilotent l'application installée avec un faux Edge.
 
-Le catalogue des pays est repris de `app/Donnees/regions.json`. Les styles et le relief suivent le code Mac : un changement dans `Theme.swift`, `Options.swift` ou `Relief.swift` est à reporter dans `coeur/src`.
+Le catalogue des pays est repris de `app/Donnees/regions.json`. Les styles et le relief suivent le code Mac : un changement dans `Theme.swift`, `Options.swift`, `Relief.swift`, `Chemins.swift`, `Trace.swift` ou `FIT.swift` est à reporter dans `coeur/src`.
 
-Sources et licences : voir [LICENCES.txt](LICENCES.txt). Le fond de carte vient d'OpenStreetMap et d'EOX (satellite), la recherche de lieux de Photon : le texte cherché et la zone affichée leur sont envoyés.
+Sources et licences : voir [LICENCES.txt](LICENCES.txt). Les fonds viennent d'OpenStreetMap, OpenTopoMap, CyclOSM, de l'IGN et d'EOX (satellite), les itinéraires balisés de Waymarked Trails, les chemins des tracés d'Overpass et la recherche de lieux de Photon : le texte cherché et la zone affichée leur sont envoyés.

@@ -138,7 +138,7 @@ final class ModeleTrace: ObservableObject {
                 p = r
                 // Le tronçon part toujours de l'étape précédente, même si elle est à côté du chemin.
                 if vide || etat.etapes.count > 1, a.distance(r[0]) > 1 { p.insert(a, at: 0) }
-            } else { remarque = "Aucun chemin ne relie ces deux points : ligne droite à la place." }
+            } else { remarque = activite == .route ? "Aucune route goudronnée ne relie ces deux points : ligne droite à la place." : "Aucun chemin ne relie ces deux points : ligne droite à la place." }
         }
         p = Chemins.affiner(p)
         do { return try await Chemins.altitudes(p) } catch is CancellationError { throw CancellationError() }
@@ -155,11 +155,11 @@ final class ModeleTrace: ObservableObject {
         if p.runModal() == .OK, let u = p.url { ouvrir(u) }
     }
 
-    func ouvrir(_ u: URL) {
+    func ouvrir(_ u: URL, nom: String? = nil) {
         guard !calcul else { return }
         do {
             let (t, autres) = try Trace.lire(u)
-            changer(Etat(nom: t.nom, etapes: [t.points.first!, t.points.last!], troncons: [t.points]))
+            changer(Etat(nom: nom ?? t.nom, etapes: [t.points.first!, t.points.last!], troncons: [t.points]))
             if autres > 0 { remarque = "Ce fichier contient \(autres + 1) tracés : le plus long est ouvert." }
             if let z = trace.emprise { cadrer?(z) }
             guard t.points[0].ele == nil else { return }

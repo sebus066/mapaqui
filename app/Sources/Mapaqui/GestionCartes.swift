@@ -2,19 +2,26 @@ import SwiftUI
 import UniformTypeIdentifiers
 import TopoCore
 
-/// Cartes présentes sur la montre : place occupée, sauvegarde, suppression, ajout.
+/// Cartes et tracés présents sur la montre : sauvegarde, suppression, ajout.
 struct GestionCartes: View {
     @EnvironmentObject var m: Modele
     @Environment(\.dismiss) private var fermer
     @State private var choix: Set<String> = []
     @State private var confirmer = false
+    @State private var onglet = Onglet.cartes
+    enum Onglet: String, CaseIterable, Identifiable { case cartes = "Cartes", traces = "Tracés"; var id: String { rawValue } }
+    private var surTraces: Bool { onglet == .traces && m.etatMontre?.marque == .garmin }
 
     var body: some View {
         VStack(spacing: 0) {
             if let e = m.etatMontre {
                 entete(e).padding(20)
+                if e.marque == .garmin {
+                    Picker("Afficher", selection: $onglet) { ForEach(Onglet.allCases) { Text($0.rawValue).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 240).padding(.bottom, 14)
+                }
                 Divider()
-                ScrollView {
+                if surTraces { TracesMontre() } else { ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         let ajoutees = e.cartes.filter { e.marque == .garmin ? $0.modifiable : true }.sorted { $0.octets > $1.octets }
                         let fonds = e.cartes.filter { e.marque == .garmin && !$0.modifiable }.sorted { $0.octets > $1.octets }
@@ -22,13 +29,13 @@ struct GestionCartes: View {
                         if !fonds.isEmpty { groupe("Fonds Garmin d'origine, protégés", fonds, vide: "") }
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                }
+                } }
             } else {
-                ContentUnavailableView("Aucun appareil branché", systemImage: "cable.connector.slash", description: Text("Branche ta montre ou ton GPS vélo avec son câble USB pour gérer ses cartes."))
+                ContentUnavailableView("Aucun appareil branché", systemImage: "cable.connector.slash", description: Text("Branche ta montre ou ton GPS vélo avec son câble USB pour gérer ses cartes et ses tracés."))
             }
-            Divider()
-            pied.padding(16)
+            if !surTraces { Divider(); pied.padding(16) }
         }
+        .onAppear { if m.onglet == .trace { onglet = .traces } }
         .frame(width: 560, height: 540)
         .confirmationDialog(question, isPresented: $confirmer) {
             Button(selection.count == 1 ? "Supprimer la carte" : "Supprimer les \(selection.count) cartes", role: .destructive) { m.supprimer(selection); choix = [] }
@@ -108,13 +115,7 @@ struct GestionCartes: View {
     }
 
     @ViewBuilder private var pied: some View {
-        if case .transfert(let t, let p) = m.phase {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack { Text(t).fontWeight(.medium); Spacer(); Text(p, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary) }
-                ProgressView(value: p)
-                Text("Ne débranche pas le câble" + (m.restant.map { "  ·  \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary)
-            }
-        } else {
+        if case .transfert = m.phase { Avancement() } else {
             HStack {
                 if m.etatMontre?.marque == .garmin { Button("Ajouter un fichier…") { ajouter() }.disabled(m.occupe).help("Envoyer une carte .img déjà présente sur le Mac") }
                 Spacer()

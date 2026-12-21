@@ -16,7 +16,31 @@ final class Modele: ObservableObject {
     }
     enum Liaison: Equatable { case recherche, absente, presente(EtatMontre), souci(String) }
     enum Etendue: String, CaseIterable, Identifiable { case zone = "Zone libre", region = "Pays ou région"; var id: String { rawValue } }
-    enum Fond: String, CaseIterable, Identifiable { case plan = "Plan", topo = "Topo", satellite = "Satellite"; var id: String { rawValue } }
+    enum Fond: String, CaseIterable, Identifiable {
+        case plan = "Plan", topo = "Topo", osm = "OSM", velo = "Vélo", ign = "IGN", satellite = "Satellite"
+        var id: String { rawValue }
+        var detail: String {
+            switch self {
+            case .plan: "Plan d'Apple"
+            case .topo: "Topo, sentiers et relief (OpenTopoMap)"
+            case .osm: "OSM, la carte OpenStreetMap"
+            case .velo: "Vélo, pistes et voies cyclables (CyclOSM)"
+            case .ign: "IGN, le plan officiel (France)"
+            case .satellite: "Satellite"
+            }
+        }
+        /// Mention à afficher sur la carte ; Apple affiche déjà la sienne.
+        var credit: String? {
+            switch self {
+            case .plan, .satellite: nil
+            case .topo: "© OpenStreetMap, SRTM  ·  Fond © OpenTopoMap (CC-BY-SA)"
+            case .osm: "© les contributeurs d'OpenStreetMap"
+            case .velo: "© OpenStreetMap  ·  Fond CyclOSM, hébergé par OpenStreetMap France"
+            case .ign: "© IGN, Géoplateforme"
+            }
+        }
+    }
+    enum Balisage: String, CaseIterable, Identifiable { case rando = "Randonnée (GR, PR…)", velo = "Vélo (véloroutes)", vtt = "VTT"; var id: String { rawValue } }
     enum Onglet: String, CaseIterable, Identifiable { case carte = "Carte", trace = "Tracé"; var id: String { rawValue } }
 
     @Published var nom = "Fenouillèdes" { didSet { if nom != oldValue { invalider() } } }
@@ -24,6 +48,7 @@ final class Modele: ObservableObject {
     @Published var theme = Theme.rando { didSet { if theme != oldValue { invalider() } } }
     @Published var options = Modele.optionsGardees() { didSet { if options != oldValue { invalider(); garderOptions() } } }
     @Published var fond = Fond.plan
+    @Published var balisage: Balisage?
     /// Les sentiers ne se voient bien que sur le fond topo : on l'affiche en ouvrant les tracés.
     @Published var onglet = Onglet.carte { didSet {
         guard onglet != oldValue else { return }
@@ -43,7 +68,10 @@ final class Modele: ObservableObject {
     @Published private(set) var resultats: [MKMapItem] = []
     @Published var alerte: String?
     /// Fenêtre des cartes de la montre ouverte : elle affiche elle-même les alertes.
-    @Published var gestion = false
+    @Published var gestion = false { didSet { if gestion, !oldValue { lireTraces() } } }
+    enum ListeTraces: Equatable { case lecture(Double), prete([TraceMontre]), souci(String) }
+    @Published private(set) var traces = ListeTraces.lecture(0)
+    private let cacheTraces = FileManager.default.temporaryDirectory.appendingPathComponent("mapaqui-traces-\(ProcessInfo.processInfo.processIdentifier)")
 
     /// Fourni par la carte : cadrage demandé et zone actuellement visible.
     var cadrer: ((Zone) -> Void)?
@@ -241,7 +269,58 @@ final class Modele: ObservableObject {
             } catch is CancellationError {} catch { alerte = error.localizedDescription }
             phase = avant
             await actualiserMontre()
+            if gestion { lireTraces() }
         }
+    }
+
+    // MARK: Tracés de la montre
+
+    /// Relit les parcours de l'appareil. La liste déjà affichée reste visible pendant la relecture.
+    func lireTraces() {
+        guard etatMontre?.marque == .garmin else { return }
+        if case .prete = traces {} else { traces = .lecture(0) }
+        let m = montre, c = cacheTraces
+        Task {
+            await attendreLiaison()
+            guard !occupe, !lecture else { return }
+            lecture = true
+            defer { lecture = false }
+            do {
+                traces = .prete(try await m.traces(cache: c) { p in
+                    Task { @MainActor [weak self] in if case .lecture = self?.traces { self?.traces = .lecture(p) } }
+                })
+            } catch { traces = .souci(error.localizedDescription) }
+        }
+    }
+
+    func supprimer(_ l: [TraceMontre]) {
+        let m = montre, t = l.filter(\.supprimable)
+        guard !t.isEmpty else { return }
+        transferer(t.count == 1 ? "Suppression de « \(t[0].nom) »" : "Suppression de \(t.count) tracés") { av in
+            for (i, x) in t.enumerated() { try await m.supprimerTrace(x); av(Double(i + 1) / Double(t.count)) }
+        }
+    }
+
+    /// Envoie des GPX ou des FIT du Mac, sans passer par l'onglet Tracé.
+    func ajouterTraces(_ l: [URL]) {
+        guard peutEnvoyerTrace else { return }
+        let m = montre, a = tracage.activite
+        transferer(l.count == 1 ? "Envoi de \(l[0].lastPathComponent)" : "Envoi de \(l.count) tracés") { av in
+            for (i, u) in l.enumerated() {
+                let (nom, fit) = try await Trace.pourAppareil(u, a)
+                let f = FileManager.default.temporaryDirectory.appendingPathComponent("mapaqui-\(UUID().uuidString).fit")
+                try fit.write(to: f)
+                defer { try? FileManager.default.removeItem(at: f) }
+                try await m.envoyerTrace(f, nom: Fabrique.nomFichier(nom) + ".fit") { av((Double(i) + $0) / Double(l.count)) }
+            }
+        }
+    }
+
+    /// Ouvre un parcours de la montre dans l'onglet Tracé, pour le voir ou le modifier.
+    func ouvrir(_ t: TraceMontre) {
+        guard let u = t.copie, !tracage.calcul else { return }
+        gestion = false; onglet = .trace
+        tracage.ouvrir(u, nom: t.nom)
     }
 
     func supprimer(_ l: [CarteMontre]) {
@@ -281,6 +360,8 @@ final class Modele: ObservableObject {
         defer { lecture = false }
         do { liaison = try await montre.etat().map(Liaison.presente) ?? .absente }
         catch { liaison = .souci(error.localizedDescription) }
+        // Appareil débranché : au suivant, on repart d'une liste vide.
+        if etatMontre == nil { traces = .lecture(0) } else if gestion, traces == .lecture(0) { lireTraces() }
     }
 
     // MARK: Lieux

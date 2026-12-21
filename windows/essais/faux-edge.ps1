@@ -9,6 +9,6 @@ if ($Disque) {
     if ($LASTEXITCODE) { throw 'diskpart' }
     $Dossier = 'V:'
 }
-New-Item -ItemType Directory -Force "$Dossier\Garmin" | Out-Null
+New-Item -ItemType Directory -Force "$Dossier\Garmin\Courses", "$Dossier\Garmin\NewFiles" | Out-Null
 '<Device><Model><Description>Edge 1040</Description></Model></Device>' | Set-Content -Encoding ascii "$Dossier\Garmin\GarminDevice.xml"
 foreach ($f in 'gmapbmap.img', 'D1234567A.img', 'MapEssai.img') { [IO.File]::WriteAllBytes("$Dossier\Garmin\$f", [byte[]]::new(3000)) }

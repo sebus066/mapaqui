@@ -8,6 +8,7 @@ Mapaqui pour Windows utilise ou contient :
 - Données © les contributeurs d'OpenStreetMap (ODbL), extraits et contours Geofabrik.
 - Relief : Terrain Tiles (Mapzen, Tilezen et leurs sources).
 - Fond satellite : Sentinel-2 cloudless, https://s2maps.eu, par EOX IT Services GmbH (contient des données Copernicus Sentinel modifiées).
+- Fonds de carte en ligne : OpenTopoMap (CC-BY-SA), CyclOSM hébergé par OpenStreetMap France, Plan IGN (Géoplateforme) ; itinéraires balisés : Waymarked Trails (CC-BY-SA). Chemins des tracés : API Overpass.
 - Recherche de lieux : Photon, https://photon.komoot.io
 
 Le code de Mapaqui et de quoi le recompiler : https://github.com/sebus066/mapaqui

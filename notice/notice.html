@@ -1,5 +1,5 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Mapaqui, notice d'utilisation</title><style>
-@page{size:A4;margin:17mm 18mm 18mm;@bottom-left{content:"Mapaqui 0.3.0";font:9pt "Avenir Next";color:#6b7680}@bottom-right{content:counter(page);font:9pt "Avenir Next";color:#6b7680}}
+@page{size:A4;margin:17mm 18mm 18mm;@bottom-left{content:"Mapaqui 0.4.1";font:9pt "Avenir Next";color:#6b7680}@bottom-right{content:counter(page);font:9pt "Avenir Next";color:#6b7680}}
 @page:first{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
 *{box-sizing:border-box}body{font:10.8pt/1.5 "Avenir Next",sans-serif;color:#1b2630;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .garde{height:296mm;background:#0a171f;color:#f7f5f0;break-after:page;display:flex;flex-direction:column}
@@ -17,12 +17,12 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:10pt}th{tex
 code{font:9.6pt Menlo,monospace;background:#eef1f2;padding:.3mm 1.2mm;border-radius:1mm}
 </style></head><body>
 <div class="garde"><div class="ban"></div><div class="t"><h1>Notice d'utilisation</h1><p>Créer une carte topo, dessiner un tracé, les envoyer sur ta montre ou ton GPS vélo Garmin, et gérer les cartes qui y sont déjà.</p>
-<ol><li>Installer Mapaqui</li><li>Créer une carte</li><li>Choisir ce qui s'affiche</li><li>Envoyer la carte et l'activer</li><li>Créer et envoyer un tracé</li><li>Gérer les cartes de l'appareil</li><li>En cas de problème</li></ol></div>
-<div class="bas">Version 0.3.0 pour Mac · github.com/sebus066/mapaqui</div></div>
+<ol><li>Installer Mapaqui</li><li>Créer une carte</li><li>Choisir ce qui s'affiche</li><li>Envoyer la carte et l'activer</li><li>Créer et envoyer un tracé</li><li>Gérer les cartes et les tracés de l'appareil</li><li>En cas de problème</li></ol></div>
+<div class="bas">Version 0.4.1 pour Mac · github.com/sebus066/mapaqui</div></div>
 
 <section class="une"><h2><b>1</b>Installer Mapaqui</h2>
 <h3>Ce qu'il te faut</h3><ul><li>Un Mac avec une puce Apple (M1 ou plus récente) et macOS 26.</li><li>Une montre ou un GPS Garmin capable d'afficher des cartes, avec son câble USB.</li><li>Une connexion internet pour créer les cartes. L'envoi sur l'appareil marche sans.</li></ul>
-<h3>Installation</h3><ol class="e"><li>Télécharge <code>Mapaqui-0.3.0-Mac.dmg</code> depuis la page Releases du projet.</li><li>Ouvre le fichier, puis glisse Mapaqui dans le dossier Applications.</li><li>Ouvre Mapaqui. Au premier lancement, macOS refuse, c'est normal&nbsp;: clique sur «&nbsp;Terminé&nbsp;», surtout pas sur «&nbsp;Placer dans la corbeille&nbsp;».</li><li>Ouvre Réglages Système, puis Confidentialité et sécurité. En bas de la page, clique sur «&nbsp;Ouvrir quand même&nbsp;» à côté de Mapaqui, et confirme.</li></ol>
+<h3>Installation</h3><ol class="e"><li>Télécharge <code>Mapaqui-0.4.1-Mac.dmg</code> depuis la page Releases du projet.</li><li>Ouvre le fichier, puis glisse Mapaqui dans le dossier Applications.</li><li>Ouvre Mapaqui. Au premier lancement, macOS refuse, c'est normal&nbsp;: clique sur «&nbsp;Terminé&nbsp;», surtout pas sur «&nbsp;Placer dans la corbeille&nbsp;».</li><li>Ouvre Réglages Système, puis Confidentialité et sécurité. En bas de la page, clique sur «&nbsp;Ouvrir quand même&nbsp;» à côté de Mapaqui, et confirme.</li></ol>
 <div class="note"><p><strong>Pourquoi ce blocage&nbsp;?</strong> L'app n'est pas passée par la vérification payante d'Apple. Ne fais cette manipulation que si tu l'as téléchargée depuis la page officielle du projet.</p></div>
 </section>
 
@@ -53,15 +53,17 @@ code{font:9.6pt Menlo,monospace;background:#eef1f2;padding:.3mm 1.2mm;border-rad
 <section><h2><b>5</b>Créer et envoyer un tracé</h2>
 <p>Choisis <strong>Tracé</strong> tout en haut à gauche. Le fond topo s'affiche, avec les sentiers.</p>
 <div class="cap"><img src="images/trace.png" style="width:150mm"><small>Une boucle de 11,6 km au départ de Saint-Paul-de-Fenouillet.</small></div>
-<ol class="e"><li>Clique sur la carte pour poser le départ, puis les points de passage. Mapaqui suit les chemins entre deux points, à pied ou à vélo. En hors-piste, choisis «&nbsp;Ligne droite&nbsp;».</li><li>Glisse un point pour le déplacer. Un clic droit le supprime.</li><li><strong>Boucler</strong> revient au départ, par un autre chemin si c'est possible. <strong>Aller-retour</strong> reprend le même.</li><li>Survole le profil&nbsp;: l'endroit s'affiche sur la carte.</li></ol>
+<ol class="e"><li>Clique sur la carte pour poser le départ, puis les points de passage. Mapaqui les relie selon ton activité&nbsp;: <strong>À pied</strong>, <strong>Vélo de route</strong> (goudron et pistes cyclables) ou <strong>VTT</strong> (pistes et sentiers d'abord). En hors-piste, choisis «&nbsp;Ligne droite&nbsp;».</li><li>Glisse un point pour le déplacer. Un clic droit le supprime.</li><li><strong>Boucler</strong> revient au départ, par un autre chemin si c'est possible. <strong>Aller-retour</strong> reprend le même.</li><li>Survole le profil&nbsp;: l'endroit s'affiche sur la carte.</li></ol>
+<h3>Changer de fond de carte</h3><p>Le bouton <strong>Fond</strong>, en haut à droite, propose Plan, Topo, OSM, Vélo, IGN (France) et Satellite. Tu peux y ajouter les itinéraires balisés&nbsp;: randonnée, vélo ou VTT. Ce fond ne sert qu'à l'écran, il ne change pas la carte envoyée.</p>
 <h3>Importer et exporter</h3><p>Mapaqui ouvre les tracés <strong>GPX</strong> et <strong>FIT</strong>. Exporte en GPX pour une autre application, en FIT pour Garmin.</p>
 <h3>Envoyer sur l'appareil</h3><p>Branche-le, puis clique sur <strong>Envoyer à la montre</strong>. Débranche-le ensuite&nbsp;: il range le tracé dans ses parcours. Pour une Polar, exporte en GPX et importe le fichier sur le site Polar Flow.</p>
-<div class="note"><p>La durée est une estimation&nbsp;: 4,5 km/h à pied, plus une heure pour 500 m de montée. Vérifie toujours le parcours avant de partir.</p></div></section>
+<div class="note"><p>La durée est une estimation&nbsp;: à pied, 4,5 km/h plus une heure pour 500 m de montée&nbsp;; 22 km/h en vélo de route et 13 km/h en VTT, plus le temps de montée. Vérifie toujours le parcours avant de partir.</p></div></section>
 
-<section><h2><b>6</b>Gérer les cartes de l'appareil</h2>
-<p>Clique sur <strong>Gérer</strong> à côté du nom de l'appareil.</p>
+<section><h2><b>6</b>Gérer les cartes et les tracés de l'appareil</h2>
+<p>Clique sur <strong>Gérer</strong> à côté du nom de l'appareil. La fenêtre a deux onglets&nbsp;: Cartes et Tracés.</p><h3>Cartes</h3>
 <div class="g" style="grid-template-columns:82mm 1fr;break-inside:avoid;margin-top:3mm"><div><img src="images/gerer.png"><small>Appareil simulé, d'où l'espace disponible très grand.</small></div><div><ul><li><strong>Supprimer&nbsp;:</strong> coche une ou plusieurs cartes, puis «&nbsp;Supprimer&nbsp;». Mapaqui demande une confirmation.</li><li><strong>Garder une copie&nbsp;:</strong> la flèche à droite d'une carte l'enregistre sur ton Mac.</li><li><strong>Ajouter un fichier&nbsp;:</strong> pour copier une carte Garmin (<code>.img</code>) que tu as déjà.</li></ul><div class="note r"><p><strong>Une suppression est définitive.</strong> Mapaqui ne sait pas recréer une carte venue d'une autre application&nbsp;: enregistre-la d'abord sur le Mac si tu y tiens.</p></div>
 <p>Les cartes d'origine Garmin portent un cadenas. Mapaqui refuse d'y toucher.</p></div></div>
+<h3>Tracés</h3><div class="g" style="grid-template-columns:82mm 1fr;break-inside:avoid;margin-top:3mm"><div><img src="images/gerer-traces.png"><small>Les tracés d'un appareil simulé.</small></div><div><ul><li><strong>Ouvrir&nbsp;:</strong> montre le tracé sur la carte, où tu peux le modifier.</li><li><strong>Garder une copie&nbsp;:</strong> la flèche l'enregistre sur ton Mac, en GPX ou en FIT.</li><li><strong>Supprimer&nbsp;:</strong> coche un ou plusieurs tracés, puis «&nbsp;Supprimer&nbsp;».</li><li><strong>Ajouter un fichier&nbsp;:</strong> envoie des GPX ou des FIT de ton Mac.</li></ul><p>«&nbsp;En attente&nbsp;»&nbsp;: tracé déjà copié, que l'appareil rangera une fois débranché. Un tracé présent dans Garmin Connect peut revenir après une synchronisation.</p></div></div>
 </section>
 
 <section><h2><b>7</b>En cas de problème</h2>
@@ -73,8 +75,8 @@ code{font:9.6pt Menlo,monospace;background:#eef1f2;padding:.3mm 1.2mm;border-rad
 <tr><td>La carte n'apparaît pas sur l'appareil</td><td>Vérifie qu'elle est activée dans les réglages de carte, puis redémarre l'appareil.</td></tr>
 <tr><td>La création s'arrête en route</td><td>Relance-la&nbsp;: ce qui est déjà téléchargé est gardé.</td></tr></table>
 <h3>Où sont mes cartes sur le Mac&nbsp;?</h3><p>Après une création, clique sur «&nbsp;Afficher le fichier dans le Finder&nbsp;». Elles sont rangées dans <code>~/Library/Application Support/Mapaqui</code>. Les données d'un pays peuvent prendre plusieurs Go dans le sous-dossier <code>donnees</code>&nbsp;: tu peux l'effacer quand l'app est fermée, elles seront retéléchargées au besoin.</p>
-<h3>Ce qui a été essayé</h3><p>La création des cartes a été vérifiée sur plusieurs pays. L'envoi des cartes et des tracés et la suppression ont été vérifiés sur un appareil simulé. La lecture d'une vraie Forerunner 965 marche, mais l'envoi vers un vrai appareil n'a pas encore été essayé. Les Edge et les autres montres non plus.</p>
+<h3>Ce qui a été essayé</h3><p>La création des cartes a été vérifiée sur plusieurs pays. Sur une vraie Forerunner 965, la lecture, l'envoi et la suppression des tracés ont été vérifiés. L'envoi et la suppression des cartes ne l'ont été que sur un appareil simulé. Les Edge et les autres montres non plus.</p>
 <h3>Polar</h3><p>Mapaqui sait copier une carte officielle téléchargée depuis Polar Flow, sans essai sur une vraie Polar. Il ne sait pas fabriquer de carte Polar, car leur format n'est pas public.</p>
 <div class="note"><p><strong>Prudence en montagne.</strong> Les cartes viennent de données participatives&nbsp;: un sentier peut manquer ou avoir changé. Garde une autre source avec toi.</p></div>
-<p style="font-size:9pt;color:#5f6b74;margin-top:6mm">Données © les contributeurs d'OpenStreetMap (ODbL), extraits Geofabrik. Relief&nbsp;: Terrain Tiles. Cartes fabriquées avec mkgmap (GPL). Captures&nbsp;: fond Apple Plans, et OpenTopoMap (CC-BY-SA). Mapaqui est un projet indépendant, sans lien avec Garmin ni Polar.</p></section>
+<p style="font-size:9pt;color:#5f6b74;margin-top:6mm">Données © les contributeurs d'OpenStreetMap (ODbL), extraits Geofabrik. Relief&nbsp;: Terrain Tiles. Cartes fabriquées avec mkgmap (GPL). Fonds de carte&nbsp;: Apple Plans, OpenTopoMap (CC-BY-SA), OpenStreetMap, CyclOSM, IGN. Itinéraires balisés&nbsp;: Waymarked Trails (CC-BY-SA). Mapaqui est un projet indépendant, sans lien avec Garmin ni Polar.</p></section>
 </body></html>
