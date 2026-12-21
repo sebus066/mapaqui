@@ -91,10 +91,31 @@ try {
   await p.locator('#resultats button').first().waitFor();
   await photo('recherche');
   await p.locator('#resultats button').first().click();
+  await p.click('#bouton-fond');
   await p.locator('#fond').getByText('Satellite').click();
   await p.emulateMedia({ colorScheme: 'dark' });
   await p.waitForTimeout(4000);
   await photo('sombre');
+  // Tracés : en ligne droite, pour ne dépendre que du relief
+  await p.locator('#onglet').getByText('Tracé').click();
+  await p.locator('#suivre').getByText('Ligne droite').click();
+  await p.fill('#nom-trace', "Tour d'été");
+  const cadre = await p.locator('#carte').boundingBox(), poser = (x, y) => p.mouse.click(cadre.x + cadre.width * x, cadre.y + cadre.height * y);
+  await poser(.4, .5);
+  await p.locator('.etape').waitFor();
+  await poser(.6, .6);
+  await p.locator('#profil svg').waitFor({ timeout: 60000 });
+  await photo('trace');
+  await p.locator('#action').getByText(/Envoyer/).click();
+  await p.getByText('Tracé envoyé').waitFor({ timeout: 60000 });
+  await p.click('#gerer');
+  const ligne = p.locator('#gestion .fiche', { hasText: /Tour d.[ée]t[ée]/ });
+  await ligne.locator('input').waitFor({ timeout: 60000 });
+  await photo('traces');
+  await ligne.locator('input').check();
+  await p.click('#supprimer');
+  await p.getByText('Supprimer le tracé').click();
+  await p.locator('#gestion').getByText('Aucun tracé').waitFor({ timeout: 60000 });
   assert.deepEqual(erreurs, []);
   console.log("INTERFACE : tout s'est passé comme prévu");
 } catch (e) {
